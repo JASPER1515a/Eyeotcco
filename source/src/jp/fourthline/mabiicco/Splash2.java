@@ -82,8 +82,6 @@ public final class Splash2 extends JDialog implements ISplash {
                     new Font("Malgun Gothic", Font.BOLD, 23), EyeotccoBrand.GOLD);
             addLabel("음표를 잇는 음악 편집기", 44, 230, 280, 26,
                     new Font("Malgun Gothic", Font.PLAIN, 14), new Color(218, 226, 215));
-            addLabel("하모닉뮤즈 전용", 44, 264, 280, 21,
-                    new Font("Malgun Gothic", Font.BOLD, 12), EyeotccoBrand.GOLD);
             addLabel(EyeotccoBrand.VERSION, 44, 377, 150, 20,
                     new Font("Segoe UI", Font.PLAIN, 11), MUTED);
             status = addLabel("작업실을 준비하고 있어요", 44, 302, 239, 25,
