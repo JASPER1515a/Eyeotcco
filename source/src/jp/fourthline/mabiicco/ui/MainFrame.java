@@ -10,6 +10,10 @@ import java.awt.BorderLayout;
 import java.awt.EventQueue;
 import java.awt.FlowLayout;
 import java.awt.Rectangle;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Image;
+import java.awt.Insets;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
@@ -19,6 +23,11 @@ import jp.fourthline.mabiicco.ActionDispatcher;
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.IEditStateObserver;
 import jp.fourthline.mabiicco.MabiIccoProperties;
+import jp.fourthline.mabiicco.tie.EyeotccoBrand;
+import jp.fourthline.mabiicco.tie.ScorebookExportDialog;
+import jp.fourthline.mabiicco.ui.editor.TempoAutomationDialog;
+import jp.fourthline.mabiicco.tie.EyeotccoIcon;
+import jp.fourthline.mabiicco.tie.ScoreValidationDialog;
 import jp.fourthline.mabiicco.ui.PianoRollView.PaintMode;
 import jp.fourthline.mabiicco.ui.editor.EditTool;
 import jp.fourthline.mabiicco.ui.editor.NoteAlign;
@@ -52,6 +61,9 @@ import javax.swing.JSeparator;
 import javax.swing.KeyStroke;
 import javax.swing.JToolBar;
 import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.UIManager;
+import javax.swing.SwingUtilities;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -117,17 +129,19 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 		loadWindowPeoperties();
 		addComponentListener(this);
-		setIconImage(AppResource.getImageIcon("/img/MabiIcco_Icon(Large).png").getImage());
+		setIconImages(List.of(EyeotccoBrand.icon(16).getImage(), EyeotccoBrand.icon(32).getImage(),
+				EyeotccoBrand.icon(48).getImage(), EyeotccoBrand.icon(256).getImage()));
 
 		setJMenuBar(createMenuBar());
 
 		contentPane = new JPanel();
 		initKeyAction();
-		contentPane.setBorder(new EmptyBorder(5, 5, 5, 5));
+		contentPane.setBorder(new EmptyBorder(6, 8, 5, 8));
 		setContentPane(contentPane);
 		contentPane.setLayout(new BorderLayout(0, 0));
 
-		JPanel northPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+		JPanel northPanel = new JPanel(new BorderLayout());
+		northPanel.setBorder(new EmptyBorder(0, 0, 7, 0));
 		contentPane.add(northPanel, BorderLayout.NORTH);
 
 		mmlSeqView = new MMLSeqView(this);
@@ -136,8 +150,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		contentPane.setFocusable(false);
 
 		timeBox = new TimeBox(mmlSeqView);
-		JToolBar toolBar = createToolBar();
-		northPanel.add(toolBar);
+		northPanel.add(createToolBar(), BorderLayout.CENTER);
 
 		JPanel southPanel = new JPanel();
 		contentPane.add(southPanel, BorderLayout.SOUTH);
@@ -146,6 +159,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		statusField = new JTextField();
 		statusField.setEditable(false);
 		statusField.setFocusable(false);
+		statusField.setBorder(new EmptyBorder(5, 7, 5, 7));
 		southPanel.add(statusField, BorderLayout.SOUTH);
 		statusField.setColumns(10);
 
@@ -309,6 +323,11 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 
 		createMenuItem(editMenu, "view.setUserViewMeasure", ActionDispatcher.SET_USER_VIEW_MEASURE, true, 
 				KeyStroke.getKeyStroke(KeyEvent.VK_L, InputEvent.CTRL_DOWN_MASK));
+		JMenuItem tempoAutomation = new JMenuItem(TempoAutomationDialog.TITLE);
+		tempoAutomation.setName("eyeotcco.tempo.automation");
+		tempoAutomation.addActionListener(e -> TempoAutomationDialog.show(this, mmlSeqView, mmlSeqView.getEditSequencePosition()));
+		editMenu.add(tempoAutomation);
+		noplayFunctions.add(new PlayStateComponent<>(tempoAutomation));
 		createMenuItem(editMenu, "edit.allClearTempo", ActionDispatcher.ALL_CLEAR_TEMPO, true);
 		createMenuItem(editMenu, "mml.generate", ActionDispatcher.MML_GENERATE, true);
 		createMenuItem(editMenu, "edit.keyboard.input", ActionDispatcher.KEYBOARD_INPUT, true,
@@ -485,17 +504,12 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	private PlayStateComponent<JButton> createToolButton(JComponent target, String title, String command, boolean noplayFunction) {
 		JButton button = new JButton("");
 		var c = new PlayStateComponent<>(button);
-		Icon icon = null;
-		String iconName = appText(title+".icon");
-		if (!iconName.equals(title+".icon")) {
-			icon = AppResource.getImageIcon(appText(iconName));
-		}
-		if (icon == null) {
-			button.setText(appText(title));
-		} else {
-			button.setToolTipText(appText(title));
-			button.setIcon(icon);
-		}
+		button.setToolTipText(appText(title));
+		button.getAccessibleContext().setAccessibleName(appText(title));
+		button.setIcon(new EyeotccoIcon(command));
+		button.setMargin(new Insets(5, 6, 5, 6));
+		button.setPreferredSize(new Dimension(32, 32));
+		button.setMinimumSize(new Dimension(32, 32));
 		button.setFocusable(false);
 		button.addActionListener(listener);
 		button.setActionCommand(command);
@@ -508,90 +522,203 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		return c;
 	}
 
-	private JToolBar createToolBar() {
-		JToolBar toolBar = UIUtils.createToolBar();
+	private JComponent createToolBar() {
+		JPanel tools = new JPanel(new BorderLayout(0, 3));
+		tools.setName("eyeotcco.tools");
+		JPanel top = new WrapRow();
+		JPanel bottom = new WrapRow();
+		tools.add(top, BorderLayout.NORTH);
+		tools.add(bottom, BorderLayout.CENTER);
 
-		createToolButton(toolBar, "menu.newFile", ActionDispatcher.NEW_FILE, true);
-		createToolButton(toolBar, "menu.openFile", ActionDispatcher.FILE_OPEN, true);
-
-		toolBar.add(newToolBarSeparator());
-
-		createToolButton(toolBar, "menu.head", ActionDispatcher.SET_START_POSITION, false);
-		createToolButton(toolBar, "menu.prev", ActionDispatcher.PREV_TIME, false);
-		createToolButton(toolBar, "menu.play", ActionDispatcher.PLAY, false);
-		createToolButton(toolBar, "menu.next", ActionDispatcher.NEXT_TIME, false);
-		createToolButton(toolBar, "menu.pause", ActionDispatcher.PAUSE, false);
-		createToolButton(toolBar, "menu.stop", ActionDispatcher.STOP, false);
-		loopButton = createToolButton(toolBar, "menu.loop", ActionDispatcher.TOGGLE_LOOP, false).get();
-
-		toolBar.add(newToolBarSeparator());
-
-		createToolButton(toolBar, "menu.addMeasure", ActionDispatcher.ADD_MEASURE, true);
-		createToolButton(toolBar, "menu.removeMeasure", ActionDispatcher.REMOVE_MEASURE, true);
-		createToolButton(toolBar, "menu.addBeat", ActionDispatcher.ADD_BEAT, true);
-		createToolButton(toolBar, "menu.removeBeat", ActionDispatcher.REMOVE_BEAT, true);
-
-		toolBar.add(newToolBarSeparator());
-
-		createToolButton(toolBar, "menu.inputMML", ActionDispatcher.INPUT_FROM_CLIPBOARD, true);
-		createToolButton(toolBar, "menu.outputMML", ActionDispatcher.OUTPUT_TO_CLIPBOARD, false);
-
-		toolBar.add(newToolBarSeparator());
-
-		// 編集ツール
-		editToolButton = UIUtils.createGroupJToggleButton(toolBar, EditTool.values(), EditTool.NORMAL);
-		toolBar.add(newToolBarSeparator());
-
-		// ビューの拡大/縮小ツールボタン
-		createToolButton(toolBar, "view.scale.up", ActionDispatcher.VIEW_SCALE_UP, false);
-		createToolButton(toolBar, "view.scale.down", ActionDispatcher.VIEW_SCALE_DOWN, false);
-
-		// 編集ノートタイプ
-		noteTypeSelect.setFocusable(false);
-		noteTypeSelect.addActionListener(this); // MainFrameでAction処理します.
-		noteTypeSelect.setSelectedItem(NoteAlign.DEFAULT_ALIGN);
-		setEditAlign();
-		toolBar.add(noteTypeSelect);
-
-		// Paint Mode
-		paintModeSelect.setFocusable(false);
-		paintModeSelect.addActionListener(this);
-		paintModeSelect.setSelectedItem( mmlSeqView.getPaintMode() );
-		toolBar.add(paintModeSelect);
-
-		toolBar.add(newToolBarSeparator());
+		JLabel brand = new JLabel("<html><b style='font-size:15px'>" + EyeotccoBrand.NAME
+				+ "</b><br><span style='font-size:10px'>" + EyeotccoBrand.KOREAN_NAME + " · "
+				+ EyeotccoBrand.VERSION + "</span></html>",
+				EyeotccoBrand.icon(36), JLabel.LEFT);
+		brand.setName("eyeotcco.brand");
+		brand.setIconTextGap(8);
+		brand.setBorder(new EmptyBorder(0, 1, 0, 9));
+		top.add(brand);
+		JToolBar files = toolGroup();
+		createToolButton(files, "menu.newFile", ActionDispatcher.NEW_FILE, true);
+		createToolButton(files, "menu.openFile", ActionDispatcher.FILE_OPEN, true);
+		top.add(files);
+		JToolBar transport = toolGroup();
+		createToolButton(transport, "menu.head", ActionDispatcher.SET_START_POSITION, false);
+		createToolButton(transport, "menu.prev", ActionDispatcher.PREV_TIME, false);
+		createToolButton(transport, "menu.play", ActionDispatcher.PLAY, false);
+		createToolButton(transport, "menu.next", ActionDispatcher.NEXT_TIME, false);
+		createToolButton(transport, "menu.pause", ActionDispatcher.PAUSE, false);
+		createToolButton(transport, "menu.stop", ActionDispatcher.STOP, false);
+		loopButton = createToolButton(transport, "menu.loop", ActionDispatcher.TOGGLE_LOOP, false).get();
+		top.add(transport);
 		timeBox.setFont(AppResource.MONO_FONT);
 		timeBox.setFocusable(false);
 		timeBox.setType(appProperties.timebox.get());
 		timeBox.addActionListener((t) -> appProperties.timebox.set(timeBox.getType()));
-		timeBox.setPreferredSize(new Dimension(240, 20));
-		toolBar.add(timeBox);
+		timeBox.setPreferredSize(new Dimension(240, 32));
+		top.add(timeBox);
 
-		toolBar.add(newToolBarSeparator());
+		JToolBar actions = toolGroup();
+		JButton verify = new JButton("전체 검사", new EyeotccoIcon("check"));
+		verify.setName("eyeotcco.validate");
+		verify.setToolTipText("모든 트랙의 내보내기·이음줄 오류를 검사합니다.");
+		verify.setFocusable(false);
+		verify.setMargin(new Insets(6, 11, 6, 11));
+		verify.addActionListener(event -> ScoreValidationDialog.show(this, mmlSeqView));
+		noplayFunctions.add(new PlayStateComponent<>(verify));
+		actions.add(verify);
+		JButton export = new PrimaryButton("모바일 내보내기", new EyeotccoIcon("export"));
+		export.setName("eyeotcco.export");
+		export.setToolTipText("전체 오류 검사를 거쳐 마비노기 모바일 MML을 내보냅니다.");
+		export.setFocusable(false);
+		export.setMargin(new Insets(6, 11, 6, 11));
+		export.setActionCommand(ActionDispatcher.OTHER_MML_EXPORT);
+		export.addActionListener(listener);
+		noplayFunctions.add(new PlayStateComponent<>(export));
+		actions.add(export);
+		JButton scorebook = new JButton("악보집 분할", new EyeotccoIcon("split"));
+		scorebook.setName("eyeotcco.scorebook");
+		scorebook.setToolTipText("자동 분할 또는 직접 고른 자르기 위치로 모든 선택 파트를 함께 나눕니다.");
+		scorebook.setFocusable(false);
+		scorebook.setMargin(new Insets(6, 11, 6, 11));
+		scorebook.addActionListener(event -> ScorebookExportDialog.show(this));
+		noplayFunctions.add(new PlayStateComponent<>(scorebook));
+		actions.add(scorebook);
+		top.add(actions);
 
-		// レベルモニター
+		JToolBar edit = toolGroup();
+		edit.add(toolLabel("편집"));
+		editToolButton = UIUtils.createGroupJToggleButton(edit, EditTool.values(), EditTool.NORMAL);
+		String[] editIcons = {"select", "split", "glue"};
+		for (int i = 0; i < editToolButton.size(); i++) {
+			var button = editToolButton.get(i);
+			button.setIcon(new EyeotccoIcon(editIcons[i]));
+			button.getAccessibleContext().setAccessibleName(EditTool.values()[i].getButtonName());
+			button.setText("");
+			button.setPreferredSize(new Dimension(32, 32));
+			button.setMinimumSize(new Dimension(32, 32));
+			button.setMargin(new Insets(5, 6, 5, 6));
+		}
+		bottom.add(edit);
+		JToolBar duration = toolGroup();
+		duration.add(toolLabel("길이"));
+		noteTypeSelect.setFocusable(false);
+		noteTypeSelect.addActionListener(this);
+		noteTypeSelect.setSelectedItem(NoteAlign.DEFAULT_ALIGN);
+		setEditAlign();
+		noteTypeSelect.setPreferredSize(new Dimension(110, 30));
+		duration.add(noteTypeSelect);
+		bottom.add(duration);
+		JToolBar display = toolGroup();
+		display.add(toolLabel("보기"));
+		paintModeSelect.setFocusable(false);
+		paintModeSelect.addActionListener(this);
+		paintModeSelect.setSelectedItem( mmlSeqView.getPaintMode() );
+		paintModeSelect.setPreferredSize(new Dimension(124, 30));
+		display.add(paintModeSelect);
+		createToolButton(display, "view.scale.up", ActionDispatcher.VIEW_SCALE_UP, false);
+		createToolButton(display, "view.scale.down", ActionDispatcher.VIEW_SCALE_DOWN, false);
+		bottom.add(display);
+		JToolBar measures = toolGroup();
+		measures.add(toolLabel("마디"));
+		createToolButton(measures, "menu.addMeasure", ActionDispatcher.ADD_MEASURE, true);
+		createToolButton(measures, "menu.removeMeasure", ActionDispatcher.REMOVE_MEASURE, true);
+		createToolButton(measures, "menu.addBeat", ActionDispatcher.ADD_BEAT, true);
+		createToolButton(measures, "menu.removeBeat", ActionDispatcher.REMOVE_BEAT, true);
+		bottom.add(measures);
+		JToolBar clipboard = toolGroup();
+		clipboard.add(toolLabel("MML"));
+		createToolButton(clipboard, "menu.inputMML", ActionDispatcher.INPUT_FROM_CLIPBOARD, true);
+		createToolButton(clipboard, "menu.outputMML", ActionDispatcher.OUTPUT_TO_CLIPBOARD, false);
+		bottom.add(clipboard);
+		JToolBar monitors = toolGroup();
 		var soundMonitor = new LevelMonitor();
-		toolBar.add(soundMonitor);
-
-		// 発音数モニター
+		soundMonitor.setToolTipText("출력 레벨");
+		monitors.add(soundMonitor);
 		var ployMonitor = PolyphonyMonitor.getInstance().getTextField();
-		toolBar.add(ployMonitor);
-
-		return toolBar;
+		ployMonitor.setToolTipText("현재 발음 수");
+		monitors.add(ployMonitor);
+		bottom.add(monitors);
+		return tools;
 	}
 
-	private JSeparator newToolBarSeparator() {
-		JSeparator separator = new JToolBar.Separator();
-		separator.setForeground(Color.DARK_GRAY);
-		return separator;
+	private static JLabel toolLabel(String text) {
+		JLabel label = new JLabel(text);
+		label.setBorder(new EmptyBorder(0, 3, 0, 7));
+		return label;
+	}
+
+	private static JToolBar toolGroup() {
+		JToolBar group = UIUtils.createToolBar();
+		group.setOpaque(false);
+		group.setBorder(new EmptyBorder(0, 1, 0, 1));
+		return group;
+	}
+
+	private static final class PrimaryButton extends JButton {
+		private static final long serialVersionUID = 1L;
+		PrimaryButton(String text, Icon icon) { super(text, icon); }
+		@Override public void updateUI() {
+			super.updateUI();
+			Color background = UIManager.getColor("Eyeotcco.primary");
+			if (background != null) setBackground(background);
+			Color foreground = UIManager.getColor("Eyeotcco.onPrimary");
+			if (foreground != null) setForeground(foreground);
+			Color hover = UIManager.getColor("Eyeotcco.primaryHover");
+			Color pressed = UIManager.getColor("Eyeotcco.primaryPressed");
+			if (hover != null && pressed != null) putClientProperty("FlatLaf.style",
+					String.format("hoverBackground: #%06x; pressedBackground: #%06x; focusedBackground: #%06x",
+							hover.getRGB() & 0xffffff, pressed.getRGB() & 0xffffff, background.getRGB() & 0xffffff));
+		}
+	}
+
+	/** Groups wrap as a whole on smaller screens instead of hiding transport or export controls. */
+	private static final class WrapRow extends JPanel {
+		private static final long serialVersionUID = 1L;
+		private int laidOutWidth = -1;
+		WrapRow() {
+			super(new FlowLayout(FlowLayout.LEFT, 9, 3));
+			setOpaque(false);
+			addComponentListener(new java.awt.event.ComponentAdapter() {
+				@Override public void componentResized(ComponentEvent event) {
+					if (laidOutWidth != getWidth()) {
+						laidOutWidth = getWidth();
+						revalidate();
+					}
+				}
+			});
+		}
+		@Override public Dimension getPreferredSize() {
+			int width = getWidth();
+			Container parent = getParent();
+			if (parent != null && parent.getWidth() > 0) {
+				Insets padding = parent.getInsets();
+				width = parent.getWidth() - padding.left - padding.right;
+			}
+			if (width <= 0) {
+				var window = SwingUtilities.getWindowAncestor(this);
+				if (window != null) width = window.getWidth() - window.getInsets().left - window.getInsets().right - 16;
+			}
+			if (width <= 0) width = 1140;
+			Insets insets = getInsets();
+			int available = Math.max(1, width - insets.left - insets.right - 18);
+			int rowWidth = 0, rowHeight = 0, height = 6, widest = 0;
+			for (Component child : getComponents()) if (child.isVisible()) {
+				Dimension size = child.getPreferredSize();
+				if (rowWidth > 0 && rowWidth + 9 + size.width > available) {
+					widest = Math.max(widest, rowWidth); height += rowHeight + 3; rowWidth = 0; rowHeight = 0;
+				}
+				rowWidth += (rowWidth == 0 ? 0 : 9) + size.width;
+				rowHeight = Math.max(rowHeight, size.height);
+			}
+			return new Dimension(Math.max(widest, rowWidth) + 18 + insets.left + insets.right,
+					height + rowHeight + insets.top + insets.bottom);
+		}
 	}
 
 	public void setTitleAndFileName(String filename) {
-		String fileTitle = "";
-		if (filename != null) {
-			fileTitle = filename;
-		}
-		setTitle(AppResource.getAppTitle() + " [" + fileTitle + "]");
+		setTitle(filename == null || filename.isBlank() ? AppResource.getAppTitle()
+				: filename + " — " + AppResource.getAppTitle());
 	}
 
 	private void loadWindowPeoperties() {

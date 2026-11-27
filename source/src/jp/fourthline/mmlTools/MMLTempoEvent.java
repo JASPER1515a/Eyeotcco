@@ -75,16 +75,18 @@ public final class MMLTempoEvent extends MMLEvent implements Cloneable {
 	 * @param list
 	 */
 	public void appendToListElement(List<MMLTempoEvent> list) {
-		int index = 0;
-		int targetOffset = getTickOffset();
-
-		for ( ; index < list.size(); index++) {
-			MMLTempoEvent tempoEvent = list.get(index);
-			if (tempoEvent.getTickOffset() == targetOffset) {
-				list.remove(index);
-				break;
-			} else if (tempoEvent.getTickOffset() > targetOffset) {
-				break;
+		int index = list.size();
+		// Serializing or importing a ramp normally appends in chronological order.
+		if (index > 0 && list.get(index - 1).getTickOffset() >= getTickOffset()) {
+			int found = java.util.Collections.binarySearch(list, this,
+					java.util.Comparator.comparingInt(MMLTempoEvent::getTickOffset));
+			if (found >= 0) {
+				// A part may restate the tempo at its start over an explicit score marker.
+				if (isFirst && list.get(found).getTempo() == tempo) return;
+				list.remove(found);
+				index = found;
+			} else {
+				index = -found - 1;
 			}
 		}
 

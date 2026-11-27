@@ -5,6 +5,8 @@
 package jp.fourthline.mmlTools;
 
 import java.util.Objects;
+import java.util.ArrayList;
+import java.util.List;
 
 import jp.fourthline.mmlTools.core.IllegalTickOffsetException;
 import jp.fourthline.mmlTools.core.MMLTicks;
@@ -23,6 +25,68 @@ public final class MMLNoteEvent extends MMLEvent implements Cloneable {
 	private int[] indexOfMMLString = null; // { startIndex, endIndex }
 
 	private boolean mute = false; // 一時ミュート
+	private boolean tieToNext = false;
+	private transient MMLNoteEvent tieTarget;
+	// This requested link is silent until a pitch edit puts both endpoints in the same zone.
+	private transient MMLNoteEvent deferredTieTarget;
+	public boolean hasDeferredTieTo(MMLNoteEvent next) { return next != null && deferredTieTarget == next; }
+	void discardDetachedRequest(MMLNoteEvent next) {
+		if (deferredTieTarget != null && (deferredTieTarget != next || getEndTick() != next.getTickOffset()))
+			deferredTieTarget = null;
+	}
+	public void deferTieTo(MMLNoteEvent next) {
+		setTieToNext(false);
+		deferredTieTarget = next;
+	}
+	// Notation-only boundaries inside a sustained same-pitch note. Keeping these
+	// separately preserves imported '&' without changing ordinary note lengths.
+	private List<Integer> tieOffsets = new ArrayList<>();
+
+	public boolean isTieToNext() { return tieToNext; }
+	public void setTieToNext(boolean value) {
+		deferredTieTarget = null;
+		if (!value || !tieToNext) tieTarget = null;
+		tieToNext = value;
+	}
+	public boolean hasPreservedTieOffsets() { return !tieOffsets.isEmpty(); }
+	/** Read-only notation metadata for validation; never normalizes a score. */
+	public List<Integer> getPreservedTieOffsets() { return List.copyOf(tieOffsets); }
+	/** Checks an already bound endpoint without binding or changing the tie. */
+	public boolean isTieTargetCompatible(MMLNoteEvent next) { return tieTarget == null || tieTarget == next; }
+
+	/** Restore notation after cancelling a tentative resize or move. */
+	public void restoreTieNotationFrom(MMLNoteEvent snapshot) {
+		tieToNext = snapshot.tieToNext;
+		tieTarget = null;
+		tieOffsets = new ArrayList<>(snapshot.tieOffsets);
+	}
+
+	boolean acceptsTieTarget(MMLNoteEvent next) {
+		if (!tieToNext) return true;
+		if (tieTarget == null) tieTarget = next;
+		return tieTarget == next;
+	}
+
+	public void addTieOffset(int offset) {
+		if (offset > 0 && !tieOffsets.contains(offset)) {
+			tieOffsets.add(offset);
+			tieOffsets.sort(Integer::compareTo);
+		}
+	}
+
+	/** A cropped copy for tempo insertion; notation offsets follow the crop. */
+	public MMLNoteEvent copyWithRange(int offset, int length) {
+		MMLNoteEvent copy = clone();
+		copy.tieOffsets.clear();
+		int delta = offset - getTickOffset();
+		for (int boundary : tieOffsets) {
+			if (boundary > delta && boundary < delta + length) copy.addTieOffset(boundary - delta);
+		}
+		copy.setTickOffset(offset);
+		copy.setTick(length);
+		copy.tieToNext = tieToNext && offset + length == getEndTick();
+		return copy;
+	}
 
 	public MMLNoteEvent(int note, int tickLength, int tickOffset) {
 		this(note, tickLength, tickOffset, INIT_VOL);
@@ -60,6 +124,7 @@ public final class MMLNoteEvent extends MMLEvent implements Cloneable {
 
 	public void setTick(int tick) {
 		this.tick = tick;
+		tieOffsets.removeIf(offset -> offset >= tick);
 	}
 
 	public boolean isTuningNote() {
@@ -122,6 +187,11 @@ public final class MMLNoteEvent extends MMLEvent implements Cloneable {
 		return noteNameTable[ note%noteNameTable.length ];
 	}
 
+	private String durationText(String noteName, int duration) throws MMLException {
+		MMLTicks value = new MMLTicks(noteName, duration);
+		return tuningBase == null ? value.toMMLText() : value.toMMLTextByBase(tuningBase);
+	}
+
 	@Override
 	public String toMMLString() throws MMLException {
 		return toMMLString(0);
@@ -135,6 +205,16 @@ public final class MMLNoteEvent extends MMLEvent implements Cloneable {
 		int actTick = tick;
 		if (getTickOffset() < prevEndTickOffset) {
 			actTick -= prevEndTickOffset - getTickOffset();
+		}
+		int skipped = tick - actTick;
+		if (!tieOffsets.isEmpty()) {
+			List<Integer> boundaries = new ArrayList<>();
+			for (int boundary : tieOffsets) {
+				if (boundary > skipped && boundary < tick) {
+					boundaries.add(boundary - skipped);
+				}
+			}
+			return TieNotationRenderer.render(actTick, boundaries, duration -> durationText(noteName, duration));
 		}
 		MMLTicks mmlTick = new MMLTicks(noteName, actTick);
 		if (tuningBase != null) {
@@ -154,7 +234,11 @@ public final class MMLNoteEvent extends MMLEvent implements Cloneable {
 		sb.append( createMMLSpaceString(prevNoteEvent) );
 
 		// 前のノートとのオクターブ差分をみて、オクターブ変化を挿入する.
-		sb.append( changeOctaveinMMLString(prevNoteEvent.getOctave()) );
+		if (prevNoteEvent.isTieToNext() && prevNoteEvent.getEndTick() == getTickOffset()) {
+			sb.append("&o").append(getOctave());
+		} else {
+			sb.append( changeOctaveinMMLString(prevNoteEvent.getOctave()) );
+		}
 
 		// 前のノートとの音量が違う場合、音量コマンドを挿入する.
 		if (prevNoteEvent.getVelocity() != velocity) {
@@ -210,7 +294,11 @@ public final class MMLNoteEvent extends MMLEvent implements Cloneable {
 	@Override
 	public MMLNoteEvent clone() {
 		try {
-			return (MMLNoteEvent) super.clone();
+			MMLNoteEvent copy = (MMLNoteEvent) super.clone();
+			copy.tieOffsets = new ArrayList<>(tieOffsets);
+			copy.tieTarget = null;
+			copy.deferredTieTarget = null;
+			return copy;
 		} catch (CloneNotSupportedException e) {
 			throw new AssertionError(e.getMessage());
 		}
@@ -220,6 +308,7 @@ public final class MMLNoteEvent extends MMLEvent implements Cloneable {
 	public boolean equals(Object obj) {
 		if (obj instanceof MMLNoteEvent noteEvent) {
 			return (this.tick == noteEvent.tick) &&
+					(this.tieToNext == noteEvent.tieToNext) &&
 					(this.note == noteEvent.note) &&
 					(this.velocity == noteEvent.velocity) &&
 					(super.equals(noteEvent)) &&

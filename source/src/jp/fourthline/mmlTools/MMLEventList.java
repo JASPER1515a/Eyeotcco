@@ -62,6 +62,7 @@ public final class MMLEventList implements Serializable, Cloneable {
 				noteList.add(noteEvent);
 			}
 		}
+		normalizeTies();
 	}
 
 	public void setGlobalTempoList(List<MMLTempoEvent> globalTempoList) {
@@ -89,6 +90,50 @@ public final class MMLEventList implements Serializable, Cloneable {
 
 	public List<MMLNoteEvent> getMMLNoteEventList() {
 		return noteList;
+	}
+
+	/** Candidate for a manual tie: the immediate, touching note in this part. */
+	public MMLNoteEvent getTieSuccessor(MMLNoteEvent note) {
+		for (int i = 0; i + 1 < noteList.size(); i++) {
+			if (noteList.get(i) == note) {
+				MMLNoteEvent next = noteList.get(i + 1);
+				return note.getNote() >= -1 && next.getNote() >= -1 &&
+						note.getEndTick() == next.getTickOffset() && note.acceptsTieTarget(next) ? next : null;
+			}
+		}
+		return null;
+	}
+
+	/** MMI metadata uses the onset of the receiving note within this part. */
+	public List<Integer> deferredTieTicks() {
+		List<Integer> ticks = new ArrayList<>();
+		for (int i = 1; i < noteList.size(); i++) {
+			var from = noteList.get(i - 1);
+			var to = noteList.get(i);
+			if (from.hasDeferredTieTo(to) && from.getEndTick() == to.getTickOffset()) ticks.add(to.getTickOffset());
+		}
+		return ticks;
+	}
+
+	public void restoreDeferredTieTicks(List<Integer> ticks) {
+		if (ticks.isEmpty()) return;
+		var wanted = new java.util.HashSet<>(ticks);
+		for (int i = 1; i < noteList.size(); i++) {
+			var from = noteList.get(i - 1);
+			var to = noteList.get(i);
+			if (!from.isTieToNext() && from.getEndTick() == to.getTickOffset() && wanted.contains(to.getTickOffset()))
+				from.deferTieTo(to);
+		}
+	}
+
+	/** Editing may separate or remove a tied successor; never tie across a rest. */
+	public void normalizeTies() {
+		for (int i = 0; i < noteList.size(); i++) {
+			var note = noteList.get(i);
+			var next = i + 1 < noteList.size() ? noteList.get(i + 1) : null;
+			if (note.isTieToNext() && getTieSuccessor(note) == null) note.setTieToNext(false);
+			note.discardDetachedRequest(next);
+		}
 	}
 
 	/**
@@ -171,6 +216,15 @@ public final class MMLEventList implements Serializable, Cloneable {
 			return;
 		}
 		int offset = addNoteEvent.getTickOffset();
+		// Replacing or inserting a successor must not redirect an existing tie
+		// to the newly created note.
+		for (int n = 0; n + 1 < noteList.size(); n++) {
+			MMLNoteEvent before = noteList.get(n);
+			MMLNoteEvent after = noteList.get(n + 1);
+			if (before.isTieToNext() && addNoteEvent != after &&
+					addNoteEvent.getTickOffset() <= after.getTickOffset() &&
+					addNoteEvent.getEndTick() > before.getEndTick()) before.setTieToNext(false);
+		}
 		if (offset < 0) {
 			addNoteEvent.setTick( (addNoteEvent.getTick() + offset) );
 			addNoteEvent.setTickOffset(0);
@@ -248,6 +302,9 @@ public final class MMLEventList implements Serializable, Cloneable {
 	 * @param deleteItem
 	 */
 	public void deleteMMLEvent(MMLEvent deleteItem) {
+		for (int i = 1; i < noteList.size(); i++) {
+			if (noteList.get(i) == deleteItem) noteList.get(i - 1).setTieToNext(false);
+		}
 		noteList.remove(deleteItem);
 	}
 
@@ -303,6 +360,8 @@ public final class MMLEventList implements Serializable, Cloneable {
 			for (MMLTempoEvent tempo : tempoList) {
 				obj.tempoList.add(tempo.clone());
 			}
+			obj.normalizeTies();
+			obj.restoreDeferredTieTicks(deferredTieTicks());
 			return obj;
 		} catch (CloneNotSupportedException e) {
 			throw new AssertionError(e.getMessage());

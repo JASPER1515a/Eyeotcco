@@ -10,6 +10,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 import java.util.function.IntBinaryOperator;
@@ -465,9 +466,52 @@ public final class InstClass {
 		}
 	}
 
-	private static Instrument instFix(Instrument inst) {
+	/** Identify the pack, not a coincidentally matching PC program number. */
+	private static boolean isMobileSoundBank(Soundbank soundbank) {
+		String name = soundbank.getName();
+		if ("Fury Sound Pack - Mabinogi Mobile Instrument Set".equals(name)
+				|| "BINOTE DLS Pack".equals(name)) return true;
+		// The older Harmonic pack has the same name but only PC 10th instruments.
+		// Check its distinctive mobile presets before changing the bank namespace.
+		if (name == null || !"Harmonic Muse Pack".equalsIgnoreCase(name.trim())) return false;
+		return hasPreset(soundbank, 5, "Flute") && hasPreset(soundbank, 21, "Piano")
+				&& hasPreset(soundbank, 77, "Xylophone") && hasPreset(soundbank, 40, "Folk guitar")
+				&& hasPreset(soundbank, 41, "Harmonica") && hasPreset(soundbank, 42, "Nyanmonica");
+	}
+
+	private static boolean hasPreset(Soundbank soundbank, int program, String name) {
+		for (Instrument instrument : soundbank.getInstruments()) {
+			if (instrument.getPatch().getBank() == 0 && instrument.getPatch().getProgram() == program
+					&& name.equalsIgnoreCase(instrument.getName().trim())) return true;
+		}
+		return false;
+	}
+
+	/** Names absent from older application resource bundles; all are pitched. */
+	private static String additionalMobileName(int program, String presetName) {
+		String expected = switch (program) {
+		case 40 -> "Folk guitar";
+		case 41 -> "Harmonica";
+		case 42 -> "Nyanmonica";
+		case 43 -> "Gramophone";
+		default -> null;
+		};
+		// Fury has silent "Not Used" placeholders at these program numbers.
+		// A fallback label must never turn them into playable mobile instruments.
+		if (expected == null || !expected.equalsIgnoreCase(presetName.trim())) return null;
+		boolean korean = "ko".equals(Locale.getDefault().getLanguage());
+		return switch (program) {
+		case 40 -> korean ? "포크 기타 (모바일),N" : "Folk Guitar (Mobile),N";
+		case 41 -> korean ? "하모니카 (모바일),N" : "Harmonica (Mobile),N";
+		case 42 -> korean ? "고양이 하모니카 (모바일),N" : "Nyanmonica (Mobile),N";
+		case 43 -> korean ? "축음기 (모바일),N" : "Gramophone (Mobile),N";
+		default -> null;
+		};
+	}
+
+	private static Instrument instFix(Instrument inst, boolean mobileBank) {
 		if (inst instanceof DLSInstrument dlsinst) {
-			if (inst.getSoundbank().getName().equals("Fury Sound Pack - Mabinogi Mobile Instrument Set")) {
+			if (mobileBank) {
 				dlsinst.setPatch(new Patch(2, inst.getPatch().getProgram()));
 			}
 			dlsinst.setPatch(new Patch(inst.getPatch().getBank()+MabiDLS.DLS_BANK, inst.getPatch().getProgram()));
@@ -477,14 +521,17 @@ public final class InstClass {
 
 	private static List<InstClass> loadSoundBank(Soundbank sb, boolean nameConvert) {
 		List<InstClass> instArray = new ArrayList<>();
+		// Inspect the complete raw pack before instFix changes any preset banks.
+		boolean mobileBank = isMobileSoundBank(sb);
 		for (Instrument inst : sb.getInstruments()) {
 			if (inst.getPatch().getBank() != 0) continue;
 			if (debug) System.out.print(inst.toString() + "\t");
-			inst = InstClass.instFix(inst);
+			inst = InstClass.instFix(inst, mobileBank);
 			String originalName = inst.getName();
 			String name = nameConvert ? instName(inst, instResource) : originalName.trim();
 			int bank = inst.getPatch().getBank() & 0x7f;
 			int program = inst.getPatch().getProgram();
+			if (name == null && nameConvert && mobileBank) name = additionalMobileName(program, originalName);
 			int lProgram = logicalProgramNum(inst);
 			if (debug) System.out.printf("%d,%d(%d)=%s \"%s\"\n", bank, program, lProgram ,originalName, name);
 			if ( (name != null) || (debug) ) {

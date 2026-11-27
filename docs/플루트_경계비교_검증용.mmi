@@ -1,0 +1,12 @@
+[mml-score]
+version=1
+title=플루트 경계 비교 - 일반음 후 이음줄
+author=
+time=4/4
+tempo=0T120
+mml-track=MML@t120o2d+2e2r1d+2&o2e2r1o5d2d+2r1d2&o5d+2r1o6d2d+2r1d2&o6d+2r1o7e2f2r1e2&o7f2,,;
+name=플루트 모바일
+program=1029
+songProgram=-1
+panpot=64
+visible=true

@@ -62,6 +62,7 @@ public final class MMLBuilder {
 	}
 
 	private MMLBuilder(MMLEventList eventList, int startOffset, int initOct, boolean percussionMotionFix) {
+		eventList.normalizeTies();
 		this.eventList = eventList;
 		this.startOffset = startOffset;
 		this.initOct = initOct;
@@ -166,6 +167,7 @@ public final class MMLBuilder {
 			MMLNoteEvent prevNoteEvent, MMLNoteEvent noteEvent,
 			boolean withTempo, boolean mabiTempo) throws MMLExceptionList {
 		MMLNoteEvent divNoteEvent = noteEvent.clone();
+		boolean preserveTie = noteEvent.isTieToNext() || prevNoteEvent.isTieToNext() || noteEvent.hasPreservedTieOffsets();
 
 		// endTickOffsetがTempoを跨いでいたら、'&'でつなげる. (withTempoのみ)
 		while ( withTempo && (!localTempoList.isEmpty()) &&
@@ -173,7 +175,7 @@ public final class MMLBuilder {
 				(localTempoList.getFirst().getTickOffset() < divNoteEvent.getEndTick()) ) {
 			int tick = localTempoList.getFirst().getTickOffset() - divNoteEvent.getTickOffset();
 
-			MMLNoteEvent partNoteEvent = new MMLNoteEvent(divNoteEvent.getNote(), tick, divNoteEvent.getTickOffset(), divNoteEvent.getVelocity());
+			MMLNoteEvent partNoteEvent = divNoteEvent.copyWithRange(divNoteEvent.getTickOffset(), tick);
 			try {
 				prevNoteEvent = insertRestNoteEvent(sb, prevNoteEvent, partNoteEvent).getPrevNoteEvent();
 				sb.append( partNoteEvent.toMMLString(prevNoteEvent) );
@@ -189,10 +191,9 @@ public final class MMLBuilder {
 			currentTempo = tempoEvent.getTempo();
 			localTempoList.removeFirst();
 
-			divNoteEvent.setTick(divNoteEvent.getTick() - tick);
-			divNoteEvent.setTickOffset(divNoteEvent.getTickOffset() + tick);
+			divNoteEvent = divNoteEvent.copyWithRange(divNoteEvent.getTickOffset() + tick, divNoteEvent.getTick() - tick);
 			prevNoteEvent = partNoteEvent;
-			if (withTempo && mabiTempo) {
+			if (withTempo && mabiTempo && !preserveTie) {
 				divNoteEvent.setVelocity(0);
 			} else if (divNoteEvent.getTick() > 0) {
 				sb.append('&');
@@ -290,6 +291,7 @@ public final class MMLBuilder {
 	private int insertNoteWithTempoMusicQ(StringBuilder sb, List<MMLTempoEvent> localTempoList, int tempoIndex,
 			MMLNoteEvent prevNoteEvent, MMLNoteEvent noteEvent, List<MMLEventList> relationPart) {
 		MMLNoteEvent divNoteEvent = noteEvent.clone();
+		boolean preserveTie = noteEvent.isTieToNext() || prevNoteEvent.isTieToNext() || noteEvent.hasPreservedTieOffsets();
 		int index = tempoIndex;
 
 		// endTickOffsetがTempoを跨いでいたら、他のパートで挿入できるか判定する
@@ -308,7 +310,7 @@ public final class MMLBuilder {
 			}
 
 			int tick = tempoEvent.getTickOffset() - divNoteEvent.getTickOffset();
-			MMLNoteEvent partNoteEvent = new MMLNoteEvent(divNoteEvent.getNote(), tick, divNoteEvent.getTickOffset(), divNoteEvent.getVelocity());
+			MMLNoteEvent partNoteEvent = divNoteEvent.copyWithRange(divNoteEvent.getTickOffset(), tick);
 			logNoteOverTempoBoundary(tempoEvent);
 			try {
 				prevNoteEvent = insertRestNoteEvent(sb, prevNoteEvent, partNoteEvent).getPrevNoteEvent();
@@ -319,10 +321,9 @@ public final class MMLBuilder {
 			sb.append( tempoEvent.toMMLString() );
 			localTempoList.remove(index);
 
-			divNoteEvent.setTick(divNoteEvent.getTick() - tick);
-			divNoteEvent.setTickOffset(divNoteEvent.getTickOffset() + tick);
+			divNoteEvent = divNoteEvent.copyWithRange(divNoteEvent.getTickOffset() + tick, divNoteEvent.getTick() - tick);
 			prevNoteEvent = partNoteEvent;
-			if (tempoVZeroCombine) {
+			if (tempoVZeroCombine && !preserveTie) {
 				divNoteEvent.setVelocity(0);
 			} else {
 				sb.append('&');

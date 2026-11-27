@@ -155,13 +155,16 @@ public final class MMLStringOptimizer {
 	}
 
 	private String optimize(Optimizer[] optimizerList) {
-		String mml = originalMML;
+		// Keep tie boundaries opaque to the duration-regrouping patterns, while
+		// running the original L/O/N/enharmonic/rest optimizers over the whole part.
+		TieProtection ties = new TieProtection(originalMML);
+		String mml = ties.protect();
 		for (Optimizer optimizer : optimizerList) {
 			new MMLTokenizer(mml).forEachRemaining(optimizer::nextToken);
 			mml = optimizer.getMinString();
 		}
 
-		return mml;
+		return ties.restore(mml);
 	}
 
 	public MMLStringOptimizer setDisableNopt(boolean disableNopt) {

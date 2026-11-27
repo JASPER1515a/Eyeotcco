@@ -19,6 +19,8 @@ import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.midi.MabiDLS;
 import jp.fourthline.mabiicco.ui.IMMLManager;
 import jp.fourthline.mabiicco.ui.UIUtils;
+import jp.fourthline.mabiicco.ui.MMLSeqView;
+import jp.fourthline.mabiicco.tie.TieBoundarySettings;
 
 
 public final class MMLTranspose extends AbstractNumberDialogAction {
@@ -79,6 +81,7 @@ public final class MMLTranspose extends AbstractNumberDialogAction {
 		}
 
 		var mode = modeList.get(selectedIndex);
+		var result = new TiePitchUpdate();
 		mode.action(mmlManager, (trackIndex, partIndex) -> {
 			var track = mmlManager.getMMLScore().getTrack(trackIndex);
 
@@ -86,9 +89,12 @@ public final class MMLTranspose extends AbstractNumberDialogAction {
 			if (MabiDLS.getInstance().getInstByProgram(track.getProgram()).getType().allowTranspose()) {
 				var part = track.getMMLEventAtIndex(partIndex);
 				part.transpose(v);
+				result.apply(part, null, TieBoundarySettings.profileFor(track, partIndex)::crosses);
 			}
 		});
 
 		mmlManager.updateActivePart(true);
+		if (mmlManager instanceof MMLSeqView view && view.getEditState() instanceof MMLEditor editor)
+			editor.showPitchUpdate(result);
 	}
 }

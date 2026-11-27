@@ -34,6 +34,7 @@ import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreeCellRenderer;
 
 import jp.fourthline.mabiicco.AppResource;
+import jp.fourthline.mabiicco.tie.EyeotccoBrand;
 import jp.fourthline.mabiicco.midi.InstClass;
 import jp.fourthline.mabiicco.midi.InstType.DrumsType;
 import jp.fourthline.mabiicco.midi.InstType.NormalType;
@@ -60,11 +61,48 @@ public final class About {
 	}
 
 	public void show(Frame parentFrame) {
-		String title = AppResource.appText("menu.about");
-		StringBuilder sb = new StringBuilder();
-		sb.append("Version:  ").append(AppResource.getVersionText());
-		sb.append('\n').append("Runtime: ").append(AppResource.getRuntimeVersion());
-		JOptionPane.showMessageDialog(parentFrame, sb.toString(), title, JOptionPane.PLAIN_MESSAGE);
+		JOptionPane.showMessageDialog(parentFrame, createBrandPanel(), EyeotccoBrand.TITLE + " 정보", JOptionPane.PLAIN_MESSAGE);
+	}
+
+	/** Branded information content, separated from its dialog for visual verification. */
+	public static JPanel createBrandPanel() {
+		JPanel panel = new JPanel(new BorderLayout(22, 12));
+		panel.setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 10, 12, 10));
+		var icon = EyeotccoBrand.icon(96);
+		if (icon != null) panel.add(new JLabel(icon), BorderLayout.WEST);
+		JPanel text = new JPanel();
+		text.setLayout(new javax.swing.BoxLayout(text, javax.swing.BoxLayout.Y_AXIS));
+		JLabel name = new JLabel(EyeotccoBrand.NAME + "  ·  " + EyeotccoBrand.KOREAN_NAME);
+		name.setFont(name.getFont().deriveFont(java.awt.Font.BOLD, 24f));
+		text.add(name);
+		text.add(javax.swing.Box.createVerticalStrut(8));
+		text.add(new JLabel(EyeotccoBrand.VERSION + "  ·  음표를 잇는 음악 편집기"));
+		text.add(javax.swing.Box.createVerticalStrut(5));
+		text.add(new JLabel("하모닉뮤즈 전용"));
+		text.add(javax.swing.Box.createVerticalStrut(16));
+		JLabel editionCredit = new JLabel(EyeotccoBrand.ORIGIN_NOTICE);
+		editionCredit.setFont(editionCredit.getFont().deriveFont(java.awt.Font.BOLD));
+		text.add(editionCredit);
+		text.add(javax.swing.Box.createVerticalStrut(5));
+		text.add(new JLabel(EyeotccoBrand.SUPPORT_NOTICE));
+		var support = new javax.swing.JButton("없는별 GitHub Issues 열기");
+		support.setToolTipText(EyeotccoBrand.SUPPORT_URL);
+		support.addActionListener(event -> {
+			try {
+				java.awt.Desktop.getDesktop().browse(java.net.URI.create(EyeotccoBrand.SUPPORT_URL));
+			} catch (IOException | UnsupportedOperationException | SecurityException ex) {
+				JOptionPane.showMessageDialog(panel, EyeotccoBrand.SUPPORT_URL, "없는별 GitHub", JOptionPane.INFORMATION_MESSAGE);
+			}
+		});
+		text.add(support);
+		text.add(new JLabel("음색 경계 자료 · EarlGreyPie, 음색 경계 실측 보고서 (2026-11-01)"));
+		text.add(new JLabel("이음줄 편집 · 연결음 미리듣기 · 내보내기 오류 검증"));
+		text.add(javax.swing.Box.createVerticalStrut(10));
+		JLabel runtime = new JLabel("Java " + AppResource.getRuntimeVersion());
+		runtime.setFont(runtime.getFont().deriveFont(11f));
+		text.add(runtime);
+		panel.add(text, BorderLayout.CENTER);
+		return panel;
 	}
 
 	public void showLicenses(Frame parentFrame) {

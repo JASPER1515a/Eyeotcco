@@ -51,6 +51,7 @@ public final class MMLEventParser implements Iterator<MMLEvent> {
 
 	// MMLパース用
 	private boolean hasTie = false;
+	private boolean explicitTie = false;
 	private int totalTick = 0;
 	private final int startOffset;
 	private MMLNoteEvent prevNoteEvent = null;
@@ -67,8 +68,12 @@ public final class MMLEventParser implements Iterator<MMLEvent> {
 			char firstC = token.charAt(0);
 			if ( firstC == '&' ) {
 				hasTie = true;
+				explicitTie = false;
 				continue;
 			}
+			// A redundant absolute octave is valid MML and marks an editable tie
+			// boundary. Ordinary generated duration ties retain their old semantics.
+			if (hasTie && (firstC == 'o' || firstC == 'O')) explicitTie = true;
 			if ( (firstC == 'v') || (firstC == 'V') ) {
 				try {
 					int nextVolume = Integer.parseInt( token.substring(1) );
@@ -94,7 +99,9 @@ public final class MMLEventParser implements Iterator<MMLEvent> {
 				int tick = parser.noteGT(token);
 				if (MMLTokenizer.isNote(firstC)) {
 					/* tie でかつ、同じノートであれば、前のNoteEventにTickを加算する */
-					if ( (hasTie) && (prevNoteEvent != null) && (prevNoteEvent.getNote() == parser.getNoteNumber())) {
+					boolean linked = hasTie && prevNoteEvent != null && prevNoteEvent.getEndTick() == totalTick
+							&& parser.getNoteNumber() >= -1;
+					if ( linked && !explicitTie && (prevNoteEvent.getNote() == parser.getNoteNumber())) {
 						int prevTick = prevNoteEvent.getTick();
 						if (tuningTiedCount == 0) {
 							tuningFirstTick = prevTick;
@@ -106,8 +113,10 @@ public final class MMLEventParser implements Iterator<MMLEvent> {
 							}
 						}
 						prevNoteEvent.setTick(prevTick + tick);
+						prevNoteEvent.addTieOffset(prevTick);
 						prevNoteEvent.getIndexOfMMLString()[1] = tokenizer.getIndex()[1];
 					} else if (parser.getNoteNumber() >= -1) {
+						if (linked) prevNoteEvent.setTieToNext(true);
 						nextItem = prevNoteEvent;
 						prevNoteEvent = new MMLNoteEvent(parser.getNoteNumber(), tick, totalTick, volume);
 						prevNoteEvent.setIndexOfMMLString(tokenizer.getIndex());
@@ -117,6 +126,7 @@ public final class MMLEventParser implements Iterator<MMLEvent> {
 						tuningTiedCount = 0;
 					}
 					hasTie = false;
+					explicitTie = false;
 					totalTick += tick;
 					if (nextItem != null) {
 						return nextItem;

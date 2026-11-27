@@ -34,6 +34,7 @@ import jp.fourthline.mabiicco.ui.editor.IEditAlign;
 import jp.fourthline.mabiicco.ui.editor.BarLineEditor;
 import jp.fourthline.mabiicco.ui.editor.IMarkerEditor;
 import jp.fourthline.mabiicco.ui.editor.MMLTempoEditor;
+import jp.fourthline.mabiicco.ui.editor.TempoAutomationDialog;
 import jp.fourthline.mabiicco.ui.editor.MarkerEditor;
 import jp.fourthline.mabiicco.ui.editor.StartOffsetEditor;
 import jp.fourthline.mabiicco.ui.editor.TimeSignatureEditor;
@@ -67,6 +68,8 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 	private final IMMLManager mmlManager;
 	private final IEditAlign editAlign;
 
+	private int popupTick;
+	private final javax.swing.JMenuItem tempoAutomation = new javax.swing.JMenuItem(TempoAutomationDialog.TITLE);
 	private final JPopupMenu popupMenu = new JPopupMenu();
 	private final ArrayList<IMarkerEditor> markerEditor = new ArrayList<>();
 
@@ -82,6 +85,7 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 		this.editAlign = editAlign;
 		addMouseListener(this);
 		addMouseMotionListener(this);
+		javax.swing.ToolTipManager.sharedInstance().registerComponent(this);
 
 		var tempoEditor = new MMLTempoEditor(parentFrame, mmlManager, editAlign, this);
 		markerEditor.add( tempoEditor );
@@ -92,6 +96,8 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 
 		// popupMenu に各MenuItemを登録する.
 		markerEditor.forEach(t -> t.getMenuItems().forEach(popupMenu::add));
+		tempoAutomation.addActionListener(e -> TempoAutomationDialog.show(parentFrame, mmlManager, popupTick));
+		popupMenu.insert(tempoAutomation, tempoEditor.getMenuItems().size());
 
 		popupMenu.addPopupMenuListener(new PopupMenuListener() {
 			@Override
@@ -241,11 +247,47 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 	 * テンポを表示します.
 	 */
 	private void paintTempoEvents(Graphics2D g) {
-		if (appProperties.enableViewTempo.get()) {
-			for (MMLTempoEvent tempoEvent : mmlManager.getMMLScore().getTempoEventList()) {
-				drawMarker(g, tempoEvent, TEMPO_MAKER_FILL_COLOR, 0);
+		if (!appProperties.enableViewTempo.get()) return;
+		var events = mmlManager.getMMLScore().getTempoEventList();
+		var clip = g.getClipBounds();
+		int width = g.getFontMetrics().stringWidth("t255") + 14;
+		int first = firstTempoAt(events, pianoRollView.convertXtoTick(clip.x - width));
+		int nextLabelX = Integer.MIN_VALUE;
+		for (int i = first; i < events.size(); i++) {
+			var tempo = events.get(i);
+			int x = pianoRollView.convertTicktoX(tempo.getTickOffset());
+			if (x > clip.x + clip.width + 4) break;
+			if (x >= nextLabelX) {
+				drawMarker(g, tempo, TEMPO_MAKER_FILL_COLOR, 0);
+				nextLabelX = x + width;
+			} else {
+				g.setColor(TEMPO_MAKER_FILL_COLOR);
+				g.drawLine(x, DRAW_HEIGHT - 1, x, DRAW_HEIGHT + 1);
 			}
 		}
+	}
+
+	private static int firstTempoAt(List<MMLTempoEvent> events, long tick) {
+		int lo = 0, hi = events.size();
+		while (lo < hi) {
+			int mid = (lo + hi) >>> 1;
+			if (events.get(mid).getTickOffset() < tick) lo = mid + 1;
+			else hi = mid;
+		}
+		return lo;
+	}
+
+	@Override
+	public String getToolTipText(MouseEvent e) {
+		if (!appProperties.enableViewTempo.get() || e.getY() < DRAW_HEIGHT - 11 || e.getY() > DRAW_HEIGHT + 2) return null;
+		var events = mmlManager.getMMLScore().getTempoEventList();
+		int next = firstTempoAt(events, pianoRollView.convertXtoTick(e.getX()));
+		int nearest = -1, distance = 5;
+		for (int i = Math.max(0, next - 1); i < Math.min(events.size(), next + 1); i++) {
+			int d = Math.abs(e.getX() - pianoRollView.convertTicktoX(events.get(i).getTickOffset()));
+			if (d < distance) { nearest = i; distance = d; }
+		}
+		return nearest < 0 ? null : events.get(nearest).toMMLString();
 	}
 
 	private void paintMarker(Graphics2D g) {
@@ -335,8 +377,7 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 			long tick = pianoRollView.convertXtoTick(x);
 			// 移動先のテンポに設定する.
 			int tempo = mmlManager.getMMLScore().getTempoOnTick(tick);
-			sequencer.setTickPosition(tick);
-			sequencer.setTempoInBPM(tempo);
+			dls.seekPreview(mmlManager.getMMLScore(), tick);
 			System.out.printf("Sequence update: tick(%d), tempo(%d)\n", tick, tempo);
 		}
 	}
@@ -373,6 +414,8 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 		// クリックした位置に、テンポ/マーカー イベントがあれば削除モードになります.
 		markerEditor.forEach(t -> t.activateEditMenuItem(targetTick, delta));
 
+		popupTick = Math.max(0, targetTick);
+		tempoAutomation.setEnabled(dls.getSequencer() == null || !dls.getSequencer().isRunning());
 		popupMenu.show(component, x, y);
 	}
 

@@ -42,8 +42,24 @@ public final class MMLMidiTrack {
 	}
 
 	public void add(List<MMLNoteEvent> list) {
-		for (MMLNoteEvent noteEvent : list) {
-			addItem(noteEvent.clone());
+		// Keep explicit boundaries in the score, but sustain same-pitch ties
+		// in the MIDI projection instead of retriggering every linked note.
+		// Work on one part at a time so ties cannot join unrelated chord parts.
+		for (int i = 0; i < list.size(); i++) {
+			MMLNoteEvent source = list.get(i);
+			MMLNoteEvent noteEvent = source.clone();
+			while (source.isTieToNext() && i + 1 < list.size()) {
+				MMLNoteEvent next = list.get(i + 1);
+				if (source.getNote() < -1 || source.getNote() != next.getNote()
+						|| source.getEndTick() != next.getTickOffset()) {
+					break;
+				}
+				noteEvent.setTick(next.getEndTick() - noteEvent.getTickOffset());
+				source = next;
+				i++;
+			}
+			noteEvent.setTieToNext(false);
+			addItem(noteEvent);
 		}
 	}
 

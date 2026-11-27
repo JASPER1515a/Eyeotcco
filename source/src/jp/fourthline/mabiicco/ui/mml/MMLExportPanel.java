@@ -11,8 +11,8 @@ import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -29,12 +29,14 @@ import javax.swing.JCheckBox;
 import javax.swing.JScrollPane;
 import javax.swing.border.EmptyBorder;
 
-import jp.fourthline.mabiicco.ActionDispatcher;
 import jp.fourthline.mabiicco.AppResource;
+import jp.fourthline.mabiicco.SafeFileSave;
+import jp.fourthline.mabiicco.tie.ScoreValidation;
+import jp.fourthline.mabiicco.tie.ScoreValidationDialog;
+import jp.fourthline.mabiicco.ui.MainFrame;
 import jp.fourthline.mabiicco.ui.UIUtils;
 import jp.fourthline.mabiicco.ui.table.PartListTable;
 import jp.fourthline.mmlTools.MMLConverter;
-import jp.fourthline.mmlTools.MMLExceptionList;
 import jp.fourthline.mmlTools.MMLScore;
 import jp.fourthline.mmlTools.MMLTrack;
 import jp.fourthline.mmlTools.core.MMLTickTable.Switch;
@@ -48,13 +50,14 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 	private final MMLScore score;
 	private final Supplier<File> fileSupplier;
 
-	private final Dimension prefSize = new Dimension(460, 400);
+	private final Dimension prefSize = new Dimension(480, 420);
 	private final JLabel outputTextCountLabel = new JLabel();
 	private String outputText;
 	private JButton fileExportButton;
 	private JButton copyButton;
 
 	private final JButton errDetailButton = new JButton(AppResource.appText("Err Detail"));
+	private List<ScoreValidation.Issue> exportIssues = List.of();
 
 	private final JCheckBox allowNopt = new JCheckBox(AppResource.appText("mml.export.options.allowNopt"));
 
@@ -91,8 +94,9 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 
 		errDetailButton.setMargin(new Insets(5, 10, 5, 10));
 		buttonPanel.add(errDetailButton);
-		errDetailButton.addActionListener(ActionDispatcher.getInstance());
-		errDetailButton.setActionCommand(ActionDispatcher.MML_ERR_LIST);
+		errDetailButton.setText("오류 위치 보기");
+		errDetailButton.setToolTipText("현재 선택한 파트의 내보내기 오류와 위치를 확인합니다.");
+		errDetailButton.addActionListener(event -> showExportIssues());
 		errDetailButton.setEnabled(false);
 
 		JButton closeButton = new JButton(AppResource.appText("mml.output.closeButton"));
@@ -122,10 +126,10 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 		typeMb.setSelected(true);
 		sup = typeMb;
 
-		table = new PartListTable(trackList, true, 6);
+		table = new PartListTable(trackList, true, 6, false);
 		scrollPane.setViewportView(table);
 
-		outputTextCountLabel.setBounds(22, 242, 300, 14);
+		outputTextCountLabel.setBounds(22, 242, 422, 24);
 		p.add(outputTextCountLabel);
 
 		table.setDefaultEditor(Object.class, null);
@@ -182,32 +186,38 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 		table.repaint();
 
 		if (sup != null) {
-			MMLConverter export = sup.converter.get();
-			export.setOption(allowNopt.isSelected());
-			boolean valid = true;
-			errDetailButton.setEnabled(false);
-			outputText = "";
-			score.getMMLErr().clear();
-			try {
-				outputText = export.convertMML(list);
-				if (outputText == null) {
-					outputText = "";
-					outputTextCountLabel.setText("Convert Error");
-				} else {
-					outputTextCountLabel.setText(lengthText(outputText));
-				}
-			} catch (MMLExceptionList e) {
-				score.getMMLErr().addAll(e.getErr());
-				errDetailButton.setEnabled(true);
-				outputTextCountLabel.setText("Error");
-			}
-
-			parentFrame.repaint();
+			// Convert a detached copy of this exact selection. Validation must not
+			// normalize live ties or clear another track's red error markers.
+			var result = ScoreValidation.validateMobileExport(score, list, allowNopt.isSelected());
+			exportIssues = result.issues();
+			outputText = result.text() == null ? "" : result.text();
+			boolean valid = exportIssues.stream().noneMatch(issue -> issue.severity() == ScoreValidation.Severity.ERROR);
+			errDetailButton.setEnabled(!exportIssues.isEmpty());
+			outputTextCountLabel.setText(valid ? lengthText(outputText) : "내보내기 오류 — 오류 위치 보기를 누르세요");
 
 			// 出力できるものがない場合は出力系ボタンを無効にする
-			boolean b = (outputText.length() > 0) && valid;
+			boolean b = !list.isEmpty() && !outputText.equals("MML@;") && (outputText.length() > 0) && valid;
 			fileExportButton.setEnabled(b);
 			copyButton.setEnabled(b);
+		}
+	}
+
+	private void showExportIssues() {
+		if (exportIssues.isEmpty()) return;
+		if (parentFrame instanceof MainFrame owner) {
+			var selected = table.getCheckedEventList();
+			int checkedTracks = 0;
+			for (var track : score.getTrackList()) {
+				if (track.getMMLEventList().stream().anyMatch(part -> selected.stream().anyMatch(item -> item == part)))
+					checkedTracks++;
+			}
+			dialog.dispose();
+			ScoreValidationDialog.showResult(parentFrame, owner.getMMLSeqView(),
+					new ScoreValidation.Result(exportIssues, checkedTracks, selected.size()));
+		} else {
+			String detail = exportIssues.stream().map(ScoreValidation.Issue::message)
+					.collect(java.util.stream.Collectors.joining("\n"));
+			JOptionPane.showMessageDialog(dialog, detail, "내보내기 오류", JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
@@ -215,19 +225,24 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 		boolean loop = true;
 		File file = fileSupplier.get();
 		while (loop && (file != null)) {
-			try (FileOutputStream stream = new FileOutputStream(file)) {
-				stream.write(outputText.getBytes());
+			try {
+				SafeFileSave.write(file.toPath(), outputText.getBytes(StandardCharsets.UTF_8));
 				JOptionPane.showMessageDialog(parentFrame, sup.doneMessage + "\n"+file.getAbsolutePath());
 				loop = false;
 			} catch (IOException e) {
 				String message = e.getLocalizedMessage();
 				message += "\n" + AppResource.appText("mml.export.retry");
-				int ret = JOptionPane.showConfirmDialog(parentFrame, message, "ERROR", JOptionPane.ERROR_MESSAGE);
-				if (ret == JOptionPane.NO_OPTION) {
+				int ret = JOptionPane.showConfirmDialog(parentFrame, message, "저장 오류",
+						JOptionPane.YES_NO_OPTION, JOptionPane.ERROR_MESSAGE);
+				if (!shouldRetryExport(ret)) {
 					loop = false;
 				}
 			}
 		}
+	}
+
+	static boolean shouldRetryExport(int response) {
+		return response == JOptionPane.YES_OPTION;
 	}
 
 	private void exportClipboardMMLTrack() {

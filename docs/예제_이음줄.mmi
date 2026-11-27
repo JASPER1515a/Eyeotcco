@@ -1,0 +1,13 @@
+[mml-score]
+version=1
+title=Alt+클릭 이음줄 예제
+author=
+time=4/4
+tempo=0T120
+mml-track=MML@t120o4c4d4r2e4&o4g4r2c4&o4c4r2o3d4&o3f4r2o4d4&o4f4r2o5e4&o5g4,,;
+name=Alt+클릭 테스트
+program=0
+songProgram=-1
+panpot=64
+volume=100
+visible=true

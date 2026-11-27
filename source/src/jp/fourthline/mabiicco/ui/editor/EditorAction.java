@@ -116,6 +116,7 @@ public final class EditorAction {
 				if (nextNote != null) {
 					newTick = Math.min(newTick, nextNote.getTickOffset() - note1.getTickOffset());
 				}
+				note2.restoreTieNotationFrom(note1);
 				note2.setTick(newTick);
 				if ( (note1.getTickOffset() <= startTick) && (note1.getEndTick() > startTick) ) {
 					// ノート情報表示

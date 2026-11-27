@@ -39,6 +39,9 @@ public final class MMLScoreSerializer extends AbstractMMLParser {
 
 	// score element
 	private static final String SCORE_VERSION = "version=1"; 
+	private static final String DEFERRED_TIES = "eyeotccoDeferredTies=";
+	private static final String SCOREBOOK = "eyeotccoScorebook=";
+	private static final String SCOREBOOK_GROUPS = "eyeotccoScorebookGroups=";
 	private static final String TITLE = "title=";
 	private static final String AUTHOR = "author=";
 	private static final String TIME = "time=";
@@ -91,6 +94,9 @@ public final class MMLScoreSerializer extends AbstractMMLParser {
 				.pattern(DELAY,         t -> getLastTrack().setAttackDelayCorrect(Integer.parseInt(t)))
 				.pattern(SONG_DELAY,    t -> getLastTrack().setAttackSongDelayCorrect(Integer.parseInt(t)))
 				.pattern(DISABLE_NOPT,  t -> getLastTrack().setDisableNopt(Boolean.parseBoolean(t)))
+				.pattern(DEFERRED_TIES, this::parseDeferredTies)
+				.pattern(SCOREBOOK, this::parseScorebook)
+				.pattern(SCOREBOOK_GROUPS, this::parseScorebookGroups)
 				.pattern(TITLE,         t -> score.setTitle(t) )
 				.pattern(AUTHOR,        t -> score.setAuthor(t) )
 				.pattern(TIME,          t -> score.setBaseTime(t) )
@@ -106,6 +112,7 @@ public final class MMLScoreSerializer extends AbstractMMLParser {
 		score.getMarkerList().clear();
 		score.getTimeSignatureList().clear();
 		score.getBarLineTypeMap().clear();
+		score.setScorebookPlan(null);
 
 		List<SectionContents> contentsList = SectionContents.makeSectionContentsByInputStream(istream, "UTF-8");
 		if (contentsList.isEmpty()) {
@@ -123,6 +130,52 @@ public final class MMLScoreSerializer extends AbstractMMLParser {
 			}
 		}
 		return score;
+	}
+
+	private static String joinIntegers(List<Integer> values) {
+		return values.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+	}
+
+	private static List<Integer> parseIntegers(String value) {
+		if (value.isEmpty()) return List.of();
+		return java.util.Arrays.stream(value.split(",", -1)).map(Integer::valueOf).toList();
+	}
+
+	private void parseScorebook(String text) {
+		String[] fields = text.split(":", -1);
+		if (fields.length != 7 || !fields[0].matches("[01]") || !fields[1].matches("[01]")
+				|| !fields[4].matches("[01]") || !fields[5].matches("[01]")) return;
+		try {
+			score.setScorebookPlan(new MMLScore.ScorebookPlan(fields[0].equals("1"), fields[1].equals("1"),
+					Integer.parseInt(fields[2]), Integer.parseInt(fields[3]), fields[4].equals("1"),
+					fields[5].equals("1"), parseIntegers(fields[6])));
+		} catch (IllegalArgumentException ignored) { /* Optional metadata must not prevent opening the music. */ }
+	}
+
+	private void parseDeferredTies(String value) {
+		String[] fields = value.split(":", 2);
+		if (lastTrack == null || fields.length != 2) return;
+		try {
+			int part = Integer.parseInt(fields[0]);
+			if (part < 0 || part >= lastTrack.getMMLEventList().size()) return;
+			lastTrack.getMMLEventAtIndex(part).restoreDeferredTieTicks(parseIntegers(fields[1]));
+		} catch (NumberFormatException ignored) { }
+	}
+
+	private static void writeDeferredTies(PrintStream out, MMLTrack track) {
+		for (int p = 0; p < track.getMMLEventList().size(); p++) {
+			var ticks = track.getMMLEventAtIndex(p).deferredTieTicks();
+			if (!ticks.isEmpty()) out.println(DEFERRED_TIES + p + ":" + joinIntegers(ticks));
+		}
+	}
+
+	private void parseScorebookGroups(String text) {
+		if (lastTrack == null || score.getScorebookPlan() == null) return;
+		try {
+			List<Integer> groups = parseIntegers(text);
+			if (groups.size() <= 3 && groups.stream().allMatch(group -> group >= -1 && group < 24))
+				lastTrack.setScorebookGroups(groups);
+		} catch (NumberFormatException ignored) { }
 	}
 
 	private void putTempoObj(String s) {
@@ -384,6 +437,12 @@ public final class MMLScoreSerializer extends AbstractMMLParser {
 		stream.println(AUTHOR + score.getAuthor());
 		stream.println(TIME + score.getBaseTime());
 		stream.println(TEMPO + getTempoObj());
+		var plan = score.getScorebookPlan();
+		if (plan != null) {
+			stream.println(SCOREBOOK + (plan.manual() ? 1 : 0) + ":" + (plan.multiple() ? 1 : 0)
+					+ ":" + plan.scoreCount() + ":" + plan.charLimit() + ":" + (plan.allowNopt() ? 1 : 0)
+					+ ":" + (plan.allowSustainSplit() ? 1 : 0) + ":" + joinIntegers(plan.cuts()));
+		}
 		if (getStartOffsetAll() > 0) {
 			stream.println(START_OFFSET + getStartOffsetAll());
 		}
@@ -403,6 +462,9 @@ public final class MMLScoreSerializer extends AbstractMMLParser {
 				stream.println(IMPORTED_DATA + importedData);
 			}
 			stream.println(TRACK_NAME + track.getTrackName());
+			if (plan != null && !track.getScorebookGroups().isEmpty())
+				stream.println(SCOREBOOK_GROUPS + joinIntegers(track.getScorebookGroups()));
+			writeDeferredTies(stream, track);
 			stream.println(PROGRAM + track.getProgram());
 			stream.println(SONG_PROGRAM + track.getSongProgram());
 			stream.println(PANPOT + track.getPanpot());

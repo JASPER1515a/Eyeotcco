@@ -21,12 +21,12 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
@@ -64,7 +64,6 @@ import jp.fourthline.mabiicco.ui.mml.MMLImportPanel;
 import jp.fourthline.mabiicco.ui.mml.MMLScorePropertyPanel;
 import jp.fourthline.mabiicco.ui.mml.ParsePropertiesDialog;
 import jp.fourthline.mmlTools.MMLScore;
-import jp.fourthline.mmlTools.MMLScoreSerializer;
 import jp.fourthline.mmlTools.MMLTrack;
 import jp.fourthline.mmlTools.core.NanoTime;
 import jp.fourthline.mmlTools.parser.IMMLFileParser;
@@ -485,10 +484,8 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 					JOptionPane.showMessageDialog(mainFrame, "invalid name: " + file.getName(), "ERROR", JOptionPane.ERROR_MESSAGE);
 					return false;
 				}
-				Files.createFile(file.toPath());
 			}
-			FileOutputStream outputStream = new FileOutputStream(file);
-			new MMLScoreSerializer(mmlSeqView.getMMLScore()).writeToOutputStream(outputStream);
+			SafeFileSave.writeScore(file.toPath(), mmlSeqView.getMMLScore());
 			mainFrame.setTitleAndFileName(file.getName());
 			fileState.setOriginalBase();
 			notifyUpdateFileState();
@@ -496,7 +493,8 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 			appProperties.setFileHistory(file);
 			mainFrame.updateFileHistoryMenu();
 		} catch (IOException e) {
-			JOptionPane.showMessageDialog(mainFrame, AppResource.appText("fail.saveFile"), "ERROR", JOptionPane.ERROR_MESSAGE);
+			JOptionPane.showMessageDialog(mainFrame, AppResource.appText("fail.saveFile")
+					+ "\n" + e.getLocalizedMessage() + "\n다른 이름이나 쓰기 가능한 폴더로 다시 저장해 주세요.", "ERROR", JOptionPane.ERROR_MESSAGE);
 			return false;
 		} catch (Exception e) {
 			JOptionPane.showMessageDialog(mainFrame, AppResource.appText("fail.saveFile") + "\n" + e.getLocalizedMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);
@@ -621,6 +619,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	 * export MML
 	 */
 	private void otherMmlExportAction() {
+		if (!jp.fourthline.mabiicco.tie.ScoreValidationDialog.beforeExport(mainFrame, mmlSeqView, false)) return;
 		var export = new MMLExportPanel(mainFrame, mmlSeqView.getMMLScore(), () -> showSaveDialog(txtFileChooser, "txt"));
 		export.showDialog();
 	}
@@ -671,22 +670,24 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 
 		// 保存するかどうかのダイアログ表示
 		int status = JOptionPane.showConfirmDialog(mainFrame, AppResource.appText("message.modifiedClose"), AppResource.getAppTitle(), JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
-		if (status == JOptionPane.CANCEL_OPTION) {
-			return false;
-		} else if (status == JOptionPane.NO_OPTION) {
-			return true;
-		}
+		return resolveModifiedClose(status, () -> {
+			if (openedFile == null) {
+				// 新規ファイルなので、別名保存.
+				return showDialogSaveFile();
+			} else {
+				// ファイルOpenされているが、サポート外なので別名保存.
+				if (isSupportedSaveFile()) {
+					// 上書き保存可.
+					return saveMMLFile(openedFile);
+				} else return showDialogSaveFile();
+			}
+		});
+	}
 
-		if (openedFile == null) {
-			// 新規ファイルなので、別名保存.
-			return showDialogSaveFile();
-		} else {
-			// ファイルOpenされているが、サポート外なので別名保存.
-			if (isSupportedSaveFile()) {
-				// 上書き保存可.
-				return saveMMLFile(openedFile);
-			} else return showDialogSaveFile();
-		}
+	static boolean resolveModifiedClose(int response, BooleanSupplier save) {
+		if (response == JOptionPane.NO_OPTION) return true;
+		// Closing the question, Escape, or any unrecognized result cancels the action.
+		return response == JOptionPane.YES_OPTION && save.getAsBoolean();
 	}
 
 	private boolean isSupportedSaveFile() {

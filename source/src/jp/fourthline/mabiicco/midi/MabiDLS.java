@@ -44,7 +44,8 @@ public final class MabiDLS {
 	public static final int MAX_CHANNEL_PLAY_NOTE = 4;
 	private static final int CHORUS_INDEX = 3;
 	private static final int NUM_CHANNEL_ON_TRACK = 4;
-	private static final int MAX_MIDI_PART = MMLScore.MAX_TRACK * NUM_CHANNEL_ON_TRACK;
+	private static final int BASE_MIDI_PART = MMLScore.MAX_TRACK * NUM_CHANNEL_ON_TRACK;
+	private static final int MAX_MIDI_PART = BASE_MIDI_PART * 2;
 	private final List<InstClass> insts = new ArrayList<>();
 	private final Map<File, List<InstClass>> instsMap = new LinkedHashMap<>();
 	public static final int DLS_BANK = (0x79 << 7);
@@ -117,6 +118,7 @@ public final class MabiDLS {
 	private boolean loop = false;
 	private long startTick;
 	private int startTempo;
+	private MMLScore previewScore;
 
 	public void setLoop(boolean b) {
 		this.loop = b;
@@ -145,8 +147,9 @@ public final class MabiDLS {
 		try {
 			MabiDLS.getInstance().loadRequiredInstruments(mmlScore);
 			Sequencer sequencer = MabiDLS.getInstance().getSequencer();
-			Sequence sequence = createSequenceOnSepChannel(mmlScore);
+			Sequence sequence = createSequenceOnSepChannel(mmlScore, startTick);
 			sequencer.setSequence(sequence);
+			this.previewScore = mmlScore;
 			this.startTick = startTick;
 			this.startTempo = mmlScore.getTempoOnTick(startTick);
 			updateMidiControl(mmlScore);
@@ -171,12 +174,40 @@ public final class MabiDLS {
 	}
 
 	public void allNoteOff() {
-		for (MidiChannel ch : this.channel) {
+		if (this.channel == null) return;
+		for (int i = 0; i < this.channel.length; i++) {
+			MidiChannel ch = this.channel[i];
+			if (i >= BASE_MIDI_PART) ch.allSoundOff();
 			ch.allNotesOff();
 
 			// sustain off
 			ch.controlChange(64, 0);
 			ch.resetAllControllers();
+			ch.setPitchBend(8192);
+			ch.controlChange(11, 127);
+			ch.controlChange(101, 0);
+			ch.controlChange(100, 0);
+			ch.controlChange(6, 2);
+			ch.controlChange(38, 0);
+			ch.controlChange(101, 127);
+			ch.controlChange(100, 127);
+		}
+	}
+
+	/** Rebuild an in-progress tied voice when the playback cursor is moved. */
+	public void seekPreview(MMLScore score, long tick) {
+		previewScore = score;
+		seekPreview(tick);
+	}
+
+	public void seekPreview(long tick) {
+		if (sequencer == null) return;
+		if (sequencer.isRunning() && previewScore != null && TiePreview.isEnabled()) {
+			sequencer.stop();
+			createSequenceAndStart(previewScore, Math.max(0, tick));
+		} else {
+			sequencer.setTickPosition(Math.max(0, tick));
+			if (previewScore != null) sequencer.setTempoInBPM(previewScore.getTempoOnTick(Math.max(0, tick)));
 		}
 	}
 
@@ -442,9 +473,12 @@ public final class MabiDLS {
 		for (int i = getChannel(trackIndex, 0); i < chorusChannel; i++) {
 			channel[i].programChange(bank, midiProgram);
 			midiChannelProgram[i] = program;
+			channel[i + BASE_MIDI_PART].programChange(bank, midiProgram);
+			midiChannelProgram[i + BASE_MIDI_PART] = program;
 		}
 
 		channel[chorusChannel].programChange(DLS_BANK, selectSongProgram(program, songProgram));
+		channel[chorusChannel + BASE_MIDI_PART].programChange(DLS_BANK, selectSongProgram(program, songProgram));
 	}
 
 	/**
@@ -459,6 +493,7 @@ public final class MabiDLS {
 
 		for (int i = getChannel(trackIndex, 0); i < getChannel(trackIndex+1, 0); i++) {
 			channel[i].controlChange(10, panpot);
+			channel[i + BASE_MIDI_PART].controlChange(10, panpot);
 		}
 	}
 
@@ -474,6 +509,7 @@ public final class MabiDLS {
 
 		for (int i = getChannel(trackIndex, 0); i < getChannel(trackIndex+1, 0); i++) {
 			channel[i].controlChange(7, volume);
+			channel[i + BASE_MIDI_PART].controlChange(7, volume);
 		}
 	}
 
@@ -525,6 +561,7 @@ public final class MabiDLS {
 		for (int i = 0; i < muteState.length; i++) {
 			for (int chIndex = getChannel(i, 0); chIndex < getChannel(i+1, 0); chIndex++) {
 				channel[chIndex].setMute(muteState[i]);
+				channel[chIndex + BASE_MIDI_PART].setMute(muteState[i]);
 			}
 		}
 	}
@@ -611,6 +648,10 @@ public final class MabiDLS {
 	 * @throws InvalidMidiDataException
 	 */
 	public Sequence createSequenceOnSepChannel(MMLScore score) throws InvalidMidiDataException {
+		return createSequenceOnSepChannel(score, 0);
+	}
+
+	public Sequence createSequenceOnSepChannel(MMLScore score, long resumeTick) throws InvalidMidiDataException {
 		Sequence sequence = new Sequence(Sequence.PPQ, MMLTickTable.TPQN);
 		int totalTick = score.getTotalTickLength();
 		Track track = sequence.createTrack();
@@ -639,10 +680,16 @@ public final class MabiDLS {
 					if (eventList.size() > 0) {
 						int channel = getChannel(trackIndex, i);
 						var instClass = getInstByProgram(program);
-						MMLMidiTrack midiTrack = new MMLMidiTrack(instClass);
-						midiTrack.setAttackDelayCorrect(mmlTrack.getAttackDelayCorrect(i));
-						midiTrack.add(eventList);
-						convertMidiPart(sequence.createTrack(), midiTrack.getNoteEventList(), channel, instClass, 1, true);
+						if (TiePreview.isEnabled() && TiePreview.supportsPitchConnection(instClass)) {
+							TiePreview.appendPart(sequence.createTrack(), eventList, instClass,
+									channel, channel + BASE_MIDI_PART, mmlTrack.getAttackDelayCorrect(i), resumeTick,
+									(note, velocity) -> convertVelocityOnAtt(instClass, note, velocity));
+						} else {
+							MMLMidiTrack midiTrack = new MMLMidiTrack(instClass);
+							midiTrack.setAttackDelayCorrect(mmlTrack.getAttackDelayCorrect(i));
+							midiTrack.add(eventList);
+							convertMidiPart(sequence.createTrack(), midiTrack.getNoteEventList(), channel, instClass, 1, true);
+						}
 					}
 				}
 			}

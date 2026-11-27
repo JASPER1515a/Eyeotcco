@@ -32,6 +32,7 @@ public enum Laf implements SettingButtonGroupItem {
 		try {
 			UIManager.setLookAndFeel( lafName );
 			setUIFont();
+			jp.fourthline.mabiicco.tie.EyeotccoTheme.install(lightMode);
 		} catch (ClassNotFoundException | InstantiationException | IllegalAccessException
 				| UnsupportedLookAndFeelException e) {
 			e.printStackTrace();
@@ -56,7 +57,7 @@ public enum Laf implements SettingButtonGroupItem {
 	private static void setUIFont() {
 		String fontName = AppResource.appText("ui.font");
 		if (!fontName.equals("ui.font")) {
-			var resource = new javax.swing.plaf.FontUIResource(fontName, Font.PLAIN, 11);
+			var resource = new javax.swing.plaf.FontUIResource(fontName, Font.PLAIN, 12);
 			for (var entry : UIManager.getDefaults().entrySet()) {
 				Object value = entry.getValue();
 				if (value instanceof javax.swing.plaf.FontUIResource) {

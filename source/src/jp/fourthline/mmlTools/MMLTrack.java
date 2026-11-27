@@ -22,6 +22,11 @@ public final class MMLTrack implements Serializable, Cloneable {
 	private static final long serialVersionUID = 2006880378975808647L;
 	private final MMLLogger logger = new MMLLogger();
 
+	// Zero-based scorebook group for each mobile part; -1 leaves the part out.
+	private List<Integer> scorebookGroups = List.of();
+	public List<Integer> getScorebookGroups() { return scorebookGroups == null ? List.of() : scorebookGroups; }
+	public void setScorebookGroups(List<Integer> values) { scorebookGroups = List.copyOf(values); }
+
 	private static final int MAX_TRACK_NAME_LEN = 32;
 	public static final int INITIAL_VOLUME = 100;
 
@@ -352,14 +357,33 @@ public final class MMLTrack implements Serializable, Cloneable {
 		return mml;
 	}
 
+	// MMI persists the global tempo lane separately. If a tempo falls inside a
+	// sustained primary-part note, inline T commands would introduce editable
+	// tie boundaries (and sometimes a tuning note) when reopening that MMI.
+	private boolean splitsPrimaryNote() {
+		for (int part : new int[]{0, 3}) {
+			int index = 0;
+			for (var note : mmlParts.get(part).getMMLNoteEventList()) {
+				while (index < globalTempoList.size() && globalTempoList.get(index).getTickOffset() <= note.getTickOffset()) index++;
+				if (index == globalTempoList.size()) break;
+				if (globalTempoList.get(index).getTickOffset() < note.getEndTick()) return true;
+			}
+		}
+		return false;
+	}
+
 	public MMLTrack generate() throws MMLExceptionList, MMLVerifyException {
 		logger.setEnable(false);
 
 		String mml1 = getOriginalMML();
-		try {
-			originalMML.setMMLText(getMMLStrings(false, false));
-		} catch (MMLExceptionList e) {
+		if (splitsPrimaryNote()) {
 			originalMML.setMMLText(internalData());
+		} else {
+			try {
+				originalMML.setMMLText(getMMLStrings(false, false));
+			} catch (MMLExceptionList e) {
+				originalMML.setMMLText(internalData());
+			}
 		}
 		var t = new MMLTrack(commonStartOffset, startDelta, startSongDelta).setMML(getOriginalMML());
 		t.setGlobalTempoList(globalTempoList);
@@ -768,6 +792,9 @@ public final class MMLTrack implements Serializable, Cloneable {
 		o.setDisableNopt(disableNopt);
 		o.setImportedData(importedData);
 		o.setOptTempoOnlyMelody(optTempoOnlyMelody);
+		o.setScorebookGroups(getScorebookGroups());
+		for (int p = 0; p < getMMLEventList().size(); p++)
+			o.getMMLEventAtIndex(p).restoreDeferredTieTicks(getMMLEventAtIndex(p).deferredTieTicks());
 		if (generated) {
 			try {
 				o.generate();

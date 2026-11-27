@@ -56,12 +56,14 @@ public final class MMLScoreUndoEdit extends AbstractUndoableEdit implements IFil
 			return;
 		}
 
+		// A new edit after Undo can replace the saved revision at the same stack index.
+		if (!redoState.isEmpty() && originalIndex >= undoState.size()) originalIndex = -1;
 		undoState.push(state);
 		redoState.clear();
 
 		if (undoState.size() > MAX_UNDO) {
 			undoState.remove(0);
-			originalIndex = -1;
+			if (originalIndex >= 0) originalIndex--;
 		}
 
 		if (fileStateObserver != null)

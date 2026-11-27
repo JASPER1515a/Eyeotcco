@@ -16,9 +16,10 @@ import java.util.jar.Manifest;
 import javax.swing.ImageIcon;
 
 import jp.fourthline.mmlTools.core.ResourceLoader;
+import jp.fourthline.mabiicco.tie.EyeotccoBrand;
 
 public final class AppResource {
-	private final static String APP_TITLE = " * MabiIcco * ";
+	private final static String APP_TITLE = EyeotccoBrand.TITLE + " | " + EyeotccoBrand.VERSION;
 	private final static String RESOURCE_NAME = "appResource";
 	private static ArrayList<Manifest> mf;
 	private final static ResourceBundle bundle = ResourceBundle.getBundle(RESOURCE_NAME, new ResourceLoader());
@@ -70,7 +71,13 @@ public final class AppResource {
 	}
 
 	public static String appText(String key) {
-		return appText(key, true);
+		String value = appText(key, true);
+		// Keep the MMI format attribution while branding application-facing labels.
+		return switch (key) {
+		case "start.title" -> "Eyeotcco · 이엇꼬";
+		case "menu.about", "message.modifiedClose", "message.clear_dls" -> value.replace("MabiIcco", "Eyeotcco");
+		default -> value;
+		};
 	}
 
 	private static String appText(String key, boolean v) {

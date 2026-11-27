@@ -12,6 +12,9 @@ import javax.swing.JTabbedPane;
 import javax.swing.JViewport;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.Timer;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.BorderFactory;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 
@@ -22,6 +25,11 @@ import jp.fourthline.mabiicco.IFileState;
 import jp.fourthline.mabiicco.MabiIccoProperties;
 import jp.fourthline.mabiicco.midi.InstClass;
 import jp.fourthline.mabiicco.midi.MabiDLS;
+import jp.fourthline.mabiicco.tie.ScoreValidation;
+import jp.fourthline.mabiicco.tie.ScoreValidationDialog;
+import jp.fourthline.mabiicco.tie.ScorebookCutBar;
+import jp.fourthline.mabiicco.tie.ScorebookExportDialog;
+import jp.fourthline.mabiicco.tie.ScorebookCharacterCounter;
 import jp.fourthline.mabiicco.ui.PianoRollView.NoteHeight;
 import jp.fourthline.mabiicco.ui.PianoRollView.PaintMode;
 import jp.fourthline.mabiicco.ui.color.ScaleColor;
@@ -49,10 +57,14 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.EventQueue;
 import java.awt.Frame;
+import java.awt.FlowLayout;
 import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.util.LinkedList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.IntConsumer;
 import jp.fourthline.mabiicco.MabiIccoExecutor;
 
@@ -88,6 +100,30 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	private final JPanel mainPanel;
 
 	private final MMLScoreUndoEdit undoEdit = new MMLScoreUndoEdit(this);
+	private Object documentSessionKey = new Object();
+	private Object documentRebuildKey = new Object();
+	private ScorebookCutBar scorebookCutBar;
+	private ScorebookCharacterCounter scorebookCharacterCounter;
+	private JPanel scorebookColumnHeader;
+	private JPanel scorebookCutToolbar;
+	private JButton scorebookCutDone, scorebookCutUndo, scorebookCutClose, scorebookCutRemoveInvalid;
+	private JLabel scorebookCutCount;
+	private boolean scorebookCutMode;
+	private Object scorebookCutDocument;
+	private Consumer<List<Integer>> scorebookCutChanged;
+	private Runnable scorebookCutFinished;
+	private PaintMode scorebookPreviousPaintMode;
+	private final Timer scorebookCutTimer = new Timer(180, event -> refreshScorebookCutControls());
+
+	/** Stable across edits and undo/redo; replaced when another document is loaded. */
+	public Object getDocumentSessionKey() {
+		return documentSessionKey;
+	}
+
+	/** Distinguishes an undo/recovery reconstruction from deliberate track replacement. */
+	public Object getDocumentRebuildKey() {
+		return documentRebuildKey;
+	}
 
 	private final MMLEditor editor;
 	private final KeyboardEditor keyboardEditor;
@@ -161,6 +197,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		boolean result = undoEdit.recover(s);
 		System.out.println("recover: "+result);
 		if (result) {
+			documentRebuildKey = new Object();
 			mmlScore = mmlScore.toGeneratedScore(false);
 			undoEdit.revertState();
 			updateTrackTabIcon();
@@ -207,6 +244,9 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	public void initializeMMLTrack() {
+		resetScorebookCuts();
+		documentSessionKey = new Object();
+		documentRebuildKey = new Object();
 		mmlScore = new MMLScore();
 		tabbedPane.removeAll();
 		for (int i = 0; i < INITIAL_TRACK_COUNT; i++) {
@@ -337,6 +377,9 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	 */
 	@Override
 	public void setMMLScore(MMLScore score) {
+		resetScorebookCuts();
+		documentSessionKey = new Object();
+		documentRebuildKey = new Object();
 		mmlScore = score;
 
 		tabbedPane.removeAll();
@@ -360,6 +403,13 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		updateProgramSelect();
 
 		mainPanel.repaint();
+		Object openedDocument = documentSessionKey;
+		if (score.getScorebookPlan() != null && score.getScorebookPlan().manual()) {
+			EventQueue.invokeLater(() -> {
+				if (documentSessionKey == openedDocument && !scorebookCutMode)
+					ScorebookExportDialog.resumeSavedCuts(parentFrame, this);
+			});
+		}
 	}
 
 	/**
@@ -443,8 +493,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 			pianoRollView.setSequenceTick(0);
 			panel.repaint();
 		} else {
-			sequencer.setTempoInBPM(120);
-			sequencer.setTickPosition(0);
+			MabiDLS.getInstance().seekPreview(mmlScore, 0);
 		}
 	}
 
@@ -470,11 +519,13 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	public void mml_xExportAction() {
 		var track = getSelectedTrack();
 		if (!track.mmlRank().canCompose()) {
+			if (!ScoreValidationDialog.beforeExport(parentFrame, this)) return;
 			MMLOutputPanel.createSelectedTrackMMLSplitPanel(parentFrame, track, mmlScore).showDialog();
 		}
 	}
 
 	public void outputClipBoardAction() {
+		if (!ScoreValidationDialog.beforeExport(parentFrame, this)) return;
 		MMLOutputPanel outputPanel = new MMLOutputPanel(parentFrame, mmlScore.getTrackList(), mmlScore);
 		outputPanel.showDialog();
 	}
@@ -492,6 +543,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	public void mmlExport() {
+		if (!ScoreValidationDialog.beforeExport(parentFrame, this)) return;
 		String text = getActiveTrack().getMabiMML();
 		MMLOutputPanel.copyToClipboard(parentFrame, text, AppResource.appText("mml.output.done"));
 	}
@@ -582,10 +634,12 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		if (undoEdit.canUndo()) {
 			var time = NanoTime.start();
 			undoEdit.undo();
+			documentRebuildKey = new Object();
 			mmlScore = mmlScore.toGeneratedScore(false);
 			resetTrackView();
 			updateSelectedTrackAndMMLPart();
 			updateActivePart(false);
+			restoreScorebookCutBar();
 			ActionDispatcher.getInstance().showTime("undo", time);
 		}
 	}
@@ -594,10 +648,12 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		if (undoEdit.canRedo()) {
 			var time = NanoTime.start();
 			undoEdit.redo();
+			documentRebuildKey = new Object();
 			mmlScore = mmlScore.toGeneratedScore(false);
 			resetTrackView();
 			updateSelectedTrackAndMMLPart();
 			updateActivePart(false);
+			restoreScorebookCutBar();
 			ActionDispatcher.getInstance().showTime("redo", time);
 		}
 	}
@@ -611,9 +667,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 			panel.repaint();
 		} else {
 			// 移動先のテンポに設定する.
-			int tempo = mmlScore.getTempoOnTick(tick);
-			sequencer.setTickPosition(tick);
-			sequencer.setTempoInBPM(tempo);
+			MabiDLS.getInstance().seekPreview(mmlScore, tick);
 		}
 
 		updatePianoRollView();
@@ -653,6 +707,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 				showErrMessage(mmlScore, e);
 				System.err.println("REVERT: " + e.getMessage());
 				undoEdit.revertState();
+				documentRebuildKey = new Object();
 				editor.reset();
 			}
 			panel.repaint();
@@ -760,6 +815,234 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 
 	public long getEditSequencePosition() {
 		return pianoRollView.getSequencePosition();
+	}
+
+	/** Enter cut selection on the real piano roll; the score and tempo header stay intact. */
+	public void beginScorebookCuts(List<Integer> cuts, int selectedTick, Consumer<List<Integer>> onChange, Runnable done) {
+		beginScorebookCuts(cuts, selectedTick, onChange, done, null);
+	}
+
+	public void beginScorebookCuts(List<Integer> cuts, int selectedTick, Consumer<List<Integer>> onChange, Runnable done,
+			Supplier<ScorebookCharacterCounter.Input> countInput) {
+		if (!javax.swing.SwingUtilities.isEventDispatchThread()) throw new IllegalStateException("Use Swing event thread");
+		var sequencer = MabiDLS.getInstance().getSequencer();
+		if (sequencer != null && sequencer.isRunning()) return;
+		if (scorebookCutMode) stopScorebookCuts();
+		if (scorebookCutBar == null) initializeScorebookCutControls();
+		scorebookCutChanged = null;
+		var plan = mmlScore.getScorebookPlan();
+		if (plan == null ? !cuts.isEmpty() : !plan.cuts().equals(cuts))
+			ScorebookExportDialog.commitCutEdit(this, cuts);
+		scorebookCutBar.setCuts(cuts);
+		scorebookCutBar.setSelectedTick(selectedTick);
+		scorebookCutDocument = documentSessionKey;
+		scorebookCutChanged = onChange;
+		scorebookCutFinished = done;
+		scorebookPreviousPaintMode = pianoRollView.getPaintMode();
+		pianoRollView.setPaintMode(PaintMode.ALL_TRACK);
+		scorebookCutMode = true;
+		scorebookColumnHeader.add(scorebookCutBar, BorderLayout.NORTH);
+		scorebookColumnHeader.add(columnView, BorderLayout.CENTER);
+		scrollPane.setColumnHeaderView(scorebookColumnHeader);
+		mainPanel.add(scorebookCutToolbar, BorderLayout.NORTH);
+		pianoRollView.setScorebookOverlayPainter(scorebookCutBar::paintOverlay);
+		scorebookCutBar.setEditingEnabled(true);
+		if (countInput != null) scorebookCharacterCounter = new ScorebookCharacterCounter(scorebookCutBar, countInput,
+				this::getMMLScore, () -> { scorebookColumnHeader.revalidate(); mainPanel.revalidate(); mainPanel.repaint(); });
+		scorebookCutTimer.start();
+		refreshScorebookCutControls();
+		mainPanel.revalidate(); mainPanel.repaint();
+		if (selectedTick >= 0) focusScorebookPosition(selectedTick);
+	}
+
+	/** Record one complete gesture, including the part assignments used to split the score. */
+	public void commitScorebookPlan(MMLScore.ScorebookPlan plan, List<List<Integer>> groups) {
+		List<MMLTrack> tracks = mmlScore.getTrackList();
+		if (groups != null && groups.size() != tracks.size()) throw new IllegalArgumentException("Track count changed");
+		boolean changed = !plan.equals(mmlScore.getScorebookPlan());
+		if (groups != null) {
+			for (int i = 0; i < tracks.size(); i++) {
+				if (!tracks.get(i).getScorebookGroups().equals(groups.get(i))) {
+					tracks.get(i).setScorebookGroups(groups.get(i));
+					changed = true;
+				}
+			}
+		}
+		if (changed) {
+			mmlScore.setScorebookPlan(plan);
+			undoEdit.saveState();
+		}
+	}
+
+	private void restoreScorebookCutBar() {
+		if (!scorebookCutMode) return;
+		var plan = mmlScore.getScorebookPlan();
+		if (scorebookCharacterCounter != null) scorebookCharacterCounter.invalidateSnapshot();
+		scorebookCutBar.setCuts(plan == null ? List.of() : plan.cuts());
+	}
+
+	private void initializeScorebookCutControls() {
+		scorebookCutBar = new ScorebookCutBar(pianoRollView, this::getMMLScore, editor::getEditAlign,
+				cuts -> ScorebookExportDialog.commitCutEdit(this, cuts), this::scorebookCutSelectionChanged);
+		scorebookCutBar.useDocumentUndo(undoEdit::canUndo, this::undo);
+		scorebookCutBar.setEditGuard(this::canEditScorebookCuts);
+		scorebookColumnHeader = new JPanel(new BorderLayout()) {
+			private static final long serialVersionUID = 1L;
+			@Override public Dimension getPreferredSize() {
+				return new Dimension(pianoRollView.getWidth(), columnView.getPreferredSize().height + scorebookCutBar.getPreferredSize().height);
+			}
+		};
+		scorebookCutToolbar = new JPanel(new BorderLayout(8, 0));
+		scorebookCutToolbar.setBorder(BorderFactory.createEmptyBorder(5, 8, 5, 8));
+		JPanel caption = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+		caption.add(new JLabel("악보 자르기"));
+		scorebookCutCount = new JLabel(); caption.add(scorebookCutCount);
+		caption.add(new JLabel("클릭: 추가·해제 · 드래그: 구간 선택"));
+		scorebookCutToolbar.add(caption, BorderLayout.CENTER);
+		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
+		scorebookCutUndo = new JButton("되돌리기");
+		scorebookCutDone = new JButton("분할하기");
+		scorebookCutClose = new JButton("닫기");
+		scorebookCutRemoveInvalid = new JButton("범위 밖 선 지우기");
+		scorebookCutRemoveInvalid.setVisible(false);
+		buttons.add(scorebookCutRemoveInvalid); buttons.add(scorebookCutUndo); buttons.add(scorebookCutDone); buttons.add(scorebookCutClose);
+		scorebookCutToolbar.add(buttons, BorderLayout.EAST);
+		scorebookCutUndo.addActionListener(event -> { if (canEditScorebookCuts()) scorebookCutBar.undo(); });
+		scorebookCutRemoveInvalid.addActionListener(event -> { if (canEditScorebookCuts()) scorebookCutBar.removeSelected(); });
+		scorebookCutDone.addActionListener(event -> {
+			if (!canEditScorebookCuts()) return;
+			Object document = documentSessionKey;
+			Runnable finish = scorebookCutFinished;
+			scorebookCutSelectionChanged();
+			stopScorebookCuts();
+			EventQueue.invokeLater(() -> { if (documentSessionKey == document && finish != null) finish.run(); });
+		});
+		scorebookCutClose.addActionListener(event -> stopScorebookCuts());
+		pianoRollScaler.addChangeScaleListener(position -> {
+			if (scorebookCutMode) { scorebookColumnHeader.revalidate(); scorebookColumnHeader.repaint(); }
+		});
+	}
+
+	private boolean canEditScorebookCuts() {
+		var sequencer = MabiDLS.getInstance().getSequencer();
+		return scorebookCutMode && scorebookCutDocument == documentSessionKey
+				&& (sequencer == null || !sequencer.isRunning());
+	}
+
+	private void scorebookCutSelectionChanged() {
+		if (scorebookCutMode && scorebookCutDocument == documentSessionKey && scorebookCutChanged != null)
+			scorebookCutChanged.accept(scorebookCutBar.cuts());
+		if (scorebookCharacterCounter != null) scorebookCharacterCounter.selectionChanged();
+		refreshScorebookCutControls();
+		pianoRollView.repaint();
+	}
+
+	private void refreshScorebookCutControls() {
+		if (!scorebookCutMode || scorebookCutBar == null) return;
+		if (scorebookCharacterCounter != null) scorebookCharacterCounter.poll();
+		boolean enabled = canEditScorebookCuts();
+		scorebookCutBar.setEditingEnabled(enabled);
+		scorebookCutUndo.setEnabled(enabled && scorebookCutBar.canUndo());
+		scorebookCutRemoveInvalid.setVisible(scorebookCutBar.isSelectedCutOutsideScore());
+		scorebookCutRemoveInvalid.setEnabled(enabled);
+		scorebookCutDone.setEnabled(enabled);
+		int count = scorebookCutBar.cuts().size();
+		scorebookCutCount.setText(count + "곳 · " + (count + 1) + "장");
+		scorebookColumnHeader.revalidate(); scorebookCutBar.repaint();
+	}
+
+	public boolean isScorebookCutMode() { return scorebookCutMode; }
+	public int getScorebookCutPosition() { return scorebookCutBar == null ? (int)getEditSequencePosition() : scorebookCutBar.selectedTick(); }
+
+	public void stopScorebookCuts() {
+		scorebookCutTimer.stop();
+		if (scorebookCharacterCounter != null) { scorebookCharacterCounter.close(); scorebookCharacterCounter = null; }
+		if (!scorebookCutMode) return;
+		scorebookCutMode = false;
+		scorebookCutChanged = null;
+		scorebookCutFinished = null;
+		scorebookCutDocument = null;
+		pianoRollView.setScorebookOverlayPainter(null);
+		if (pianoRollView.getPaintMode() == PaintMode.ALL_TRACK && scorebookPreviousPaintMode != null)
+			pianoRollView.setPaintMode(scorebookPreviousPaintMode);
+		mainPanel.remove(scorebookCutToolbar);
+		scrollPane.setColumnHeaderView(columnView);
+		mainPanel.revalidate(); mainPanel.repaint();
+	}
+
+	private void resetScorebookCuts() {
+		stopScorebookCuts();
+		scorebookCutChanged = null; scorebookCutFinished = null; scorebookCutDocument = null;
+		if (scorebookCutBar != null) scorebookCutBar.setCuts(List.of());
+	}
+
+	/** Reveal a scorebook cut for listening/editing, without changing notes or selection. */
+	public boolean focusScorebookPosition(int tick) {
+		if (tick < 0 || tick > mmlScore.getTotalTickLengthWithAll()) return false;
+		var sequencer = MabiDLS.getInstance().getSequencer();
+		if (sequencer != null && sequencer.isRunning()) return false;
+		pianoRollView.setSequenceTick(tick);
+		JViewport viewport = scrollPane.getViewport();
+		Dimension extent = viewport.getExtentSize();
+		Point point = viewport.getViewPosition();
+		int x = pianoRollView.convertTicktoX(tick);
+		int maximumX = Math.max(0, pianoRollView.getWidth() - extent.width);
+		point.x = Math.max(0, Math.min(maximumX, x - extent.width / 3));
+		viewport.setViewPosition(point);
+		UIUtils.viewportSetPositionWorkaround(viewport, point);
+		panel.repaint();
+		return true;
+	}
+
+	/** Select an audited part and reveal its exact time/pitch without editing the score. */
+	public boolean focusValidationIssue(ScoreValidation.Issue issue) {
+		if (issue == null || issue.trackIndex() < 0 || issue.trackIndex() >= mmlScore.getTrackCount()
+				|| issue.trackIndex() >= tabbedPane.getTabCount()) return false;
+		var sequencer = MabiDLS.getInstance().getSequencer();
+		if (sequencer != null && sequencer.isRunning()) return false;
+		tabbedPane.setSelectedIndex(issue.trackIndex());
+		MMLTrackView trackView = (MMLTrackView) tabbedPane.getSelectedComponent();
+		if (issue.partIndex() >= 0 && issue.partIndex() < 4) {
+			trackView.setSelectMMLPartOfIndex(issue.partIndex());
+		}
+		updateSelectedTrackAndMMLPart();
+		if (issue.partIndex() < 0 || issue.partIndex() >= 4 || issue.tick() < 0) {
+			panel.repaint();
+			return true;
+		}
+		var part = mmlScore.getTrack(issue.trackIndex()).getMMLEventAtIndex(issue.partIndex());
+		MMLNoteEvent target = null;
+		for (MMLNoteEvent note : part.getMMLNoteEventList()) {
+			if (note.getTickOffset() == issue.tick() && (issue.note() == Integer.MIN_VALUE || note.getNote() == issue.note())) {
+				target = note;
+				break;
+			}
+		}
+		if (target == null) {
+			for (MMLNoteEvent note : part.getMMLNoteEventList()) {
+				if (note.getTickOffset() <= issue.tick() && note.getEndTick() > issue.tick()
+						&& (issue.note() == Integer.MIN_VALUE || note.getNote() == issue.note())) {
+					target = note;
+					break;
+				}
+			}
+		}
+		editor.selectNote(target);
+		pianoRollView.setSequenceTick(issue.tick());
+		JViewport viewport = scrollPane.getViewport();
+		Dimension extent = viewport.getExtentSize();
+		Point point = viewport.getViewPosition();
+		int x = pianoRollView.convertTicktoX(issue.tick());
+		int pitch = target == null ? issue.note() : target.getNote();
+		int y = pitch >= -1 && pitch < 108 ? pianoRollView.convertNote2Y(pitch) : point.y + extent.height / 2;
+		int maximumX = Math.max(0, pianoRollView.getWidth() - extent.width);
+		int maximumY = Math.max(0, pianoRollView.getHeight() - extent.height);
+		point.setLocation(Math.max(0, Math.min(maximumX, x - extent.width / 3)),
+				Math.max(0, Math.min(maximumY, y - extent.height / 2)));
+		viewport.setViewPosition(point);
+		UIUtils.viewportSetPositionWorkaround(viewport, point);
+		panel.repaint();
+		return true;
 	}
 
 	public void addTicks(boolean isMeasure) {

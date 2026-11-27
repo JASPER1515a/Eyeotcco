@@ -20,8 +20,12 @@ import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
@@ -33,9 +37,12 @@ import jp.fourthline.mabiicco.ActionDispatcher;
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.IEditState;
 import jp.fourthline.mabiicco.IEditStateObserver;
+import jp.fourthline.mabiicco.midi.GameInstrumentBoundaries;
 import jp.fourthline.mabiicco.midi.IPlayNote;
 import jp.fourthline.mabiicco.midi.MabiDLS;
+import jp.fourthline.mabiicco.tie.TieBoundarySettings;
 import jp.fourthline.mabiicco.ui.IMMLManager;
+import jp.fourthline.mabiicco.ui.MainFrame;
 import jp.fourthline.mabiicco.ui.PianoRollView;
 import jp.fourthline.mmlTools.MMLEventList;
 import jp.fourthline.mmlTools.MMLExceptionList;
@@ -46,6 +53,10 @@ import jp.fourthline.mmlTools.MMLTrack;
 public final class MMLEditor implements MouseInputListener, IEditState, IEditContext, IEditAlign {
 
 	private EditMode editMode = EditMode.SELECT;
+	// Keep the entire Alt gesture out of the normal move/resize/double-click path.
+	private boolean tieGesture;
+	private boolean suppressTieClick;
+	private final TieLimitNotice tieLimitNotice = new TieLimitNotice();
 
 	// 編集選択中のノート
 	private final ArrayList<MMLNoteEvent> selectedNote = new ArrayList<>();
@@ -64,6 +75,8 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	private final JPopupMenu popupMenu = new JPopupMenu();
 	private final VelocityChangeMenu velocityChangeMenu;
 	private final JMenuItem createTupletMenu;
+	private final JMenuItem addSelectedTiesMenu;
+	private final JMenuItem removeSelectedTiesMenu;
 
 	private final Frame parentFrame;
 
@@ -108,6 +121,13 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		newPopupMenu(AppResource.appText("edit.select_previous_all"), ActionDispatcher.SELECT_PREVIOUS_ALL);
 		newPopupMenu(AppResource.appText("edit.select_after_all"), ActionDispatcher.SELECT_AFTER_ALL);
 		newPopupMenu(AppResource.appText("edit.select_all_same_pitch"), ActionDispatcher.SELECT_ALL_SAME_PITCH);
+		popupMenu.add(new JSeparator());
+		addSelectedTiesMenu = new JMenuItem("선택한 노트 사이 이음줄 추가");
+		addSelectedTiesMenu.addActionListener(event -> editSelectedTiesFromMenu(true));
+		popupMenu.add(addSelectedTiesMenu);
+		removeSelectedTiesMenu = new JMenuItem("선택한 노트 사이 이음줄 해제");
+		removeSelectedTiesMenu.addActionListener(event -> editSelectedTiesFromMenu(false));
+		popupMenu.add(removeSelectedTiesMenu);
 		popupMenu.add(new JSeparator());
 		newPopupMenu(AppResource.appText("edit.set_temp_mute"), ActionDispatcher.SET_TEMP_MUTE);
 		newPopupMenu(AppResource.appText("edit.unset_temp_mute"), ActionDispatcher.UNSET_TEMP_MUTE);
@@ -299,6 +319,9 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		if (updateNote) {
 			noteEvent.setNote(note);
 		}
+		if (editMode == EditMode.LENGTH && !detachedNote.isEmpty()) {
+			noteEvent.restoreTieNotationFrom(detachedNote.get(0));
+		}
 		noteEvent.setTick((int)newTick);
 		// ノート情報表示
 		pianoRollView.setPaintNoteInfo(!alignment ? noteEvent : null);
@@ -384,6 +407,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 			noteEvent.setNote(revertNote.getNote());
 			noteEvent.setTickOffset(revertNote.getTickOffset());
 			noteEvent.setTick(revertNote.getTick());
+			noteEvent.restoreTieNotationFrom(revertNote);
 		}
 		detachedNote.clear();
 	}
@@ -398,13 +422,49 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		if (editEventList == null) {
 			return;
 		}
+		// A move/resize reuses the same objects. Preserve links across the temporary
+		// removal only when their original endpoints are still immediate neighbours.
+		List<MMLNoteEvent[]> ties = snapshotTies(editEventList);
+		List<MMLNoteEvent[]> deferred = new ArrayList<>();
+		MMLNoteEvent previous = null;
+		for (var note : editEventList.getMMLNoteEventList()) {
+			if (previous != null && previous.hasDeferredTieTo(note)) deferred.add(new MMLNoteEvent[]{previous, note});
+			previous = note;
+		}
+		Set<MMLNoteEvent> pitchEdits = Collections.newSetFromMap(new IdentityHashMap<>());
+		if (detachedNote.size() == selectedNote.size()) {
+			for (int i = 0; i < selectedNote.size(); i++)
+				if (selectedNote.get(i).getNote() != detachedNote.get(i).getNote()) pitchEdits.add(selectedNote.get(i));
+		}
 		selectedNote.forEach(note -> editEventList.deleteMMLEvent(note));
 		selectedNote.forEach(note -> editEventList.addMMLNoteEvent(note));
+		restoreTies(editEventList, ties);
+		for (var pair : deferred) {
+			if (editEventList.getTieSuccessor(pair[0]) == pair[1]) pair[0].deferTieTo(pair[1]);
+			else if (pair[0].hasDeferredTieTo(pair[1])) pair[0].setTieToNext(false);
+		}
+		recheckPitchEdits(editEventList, pitchEdits);
 		if (!select) {
 			selectNote(null);
 		}
 		notePlayer.offNote();
 		mmlManager.generateActiveTrack();
+	}
+
+	private List<MMLNoteEvent[]> snapshotTies(MMLEventList part) {
+		List<MMLNoteEvent[]> ties = new ArrayList<>();
+		for (MMLNoteEvent note : part.getMMLNoteEventList()) {
+			if (!note.isTieToNext()) continue;
+			MMLNoteEvent next = part.getTieSuccessor(note);
+			if (next != null) ties.add(new MMLNoteEvent[] { note, next });
+		}
+		return ties;
+	}
+
+	private void restoreTies(MMLEventList part, List<MMLNoteEvent[]> ties) {
+		for (MMLNoteEvent[] tie : ties) {
+			if (part.getTieSuccessor(tie[0]) == tie[1]) tie[0].setTieToNext(true);
+		}
 	}
 
 	@Override
@@ -508,6 +568,11 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void mouseClicked(MouseEvent e) {
+		if (suppressTieClick || e.isAltDown()) {
+			suppressTieClick = false;
+			e.consume();
+			return;
+		}
 		if (SwingUtilities.isLeftMouseButton(e)) {
 			if (e.getClickCount() == 2) {
 				noteProperty();
@@ -523,6 +588,16 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void mousePressed(MouseEvent e) {
+		suppressTieClick = false;
+		if (e.isAltDown() && SwingUtilities.isLeftMouseButton(e) &&
+				(editMode == EditMode.SELECT || editMode == EditMode.SPLIT || editMode == EditMode.GLUE)) {
+			tieGesture = true;
+			suppressTieClick = true;
+			e.consume();
+			toggleTieAt(e.getPoint(), e.isShiftDown());
+			pianoRollView.repaint();
+			return;
+		}
 		if (e.getY() > pianoRollView.getTotalHeight()) {
 			return;
 		}
@@ -532,6 +607,14 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void mouseReleased(MouseEvent e) {
+		if (tieGesture) {
+			tieGesture = false;
+			e.consume();
+			pianoRollView.setPaintNoteInfo(null);
+			pianoRollView.repaint();
+			if (editObserver != null) editObserver.notifyUpdateEditState();
+			return;
+		}
 		editMode.releaseEvent(this, e);
 		pianoRollView.setPaintNoteInfo(null);
 		pianoRollView.repaint();
@@ -540,13 +623,180 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void mouseDragged(MouseEvent e) {
+		if (tieGesture) {
+			e.consume();
+			return;
+		}
 		editMode.executeEvent(this, e);
 		pianoRollView.repaint();
 	}
 
 	@Override
 	public void mouseMoved(MouseEvent e) {
+		if (e.isAltDown()) {
+			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			return;
+		}
 		editMode.executeEvent(this, e);
+	}
+
+	private void showTieMessage(String message) {
+		if (parentFrame instanceof MainFrame frame) {
+			frame.setStatusText(message);
+		}
+	}
+
+	private void showTieLimit(int added, int skipped) {
+		String warning = "음색 한계로 " + skipped + "구간을 건너뛰었습니다.";
+		String message = added > 0 ? "이음줄 " + added + "개 연결 · " + warning : warning;
+		showTieMessage(message);
+		tieLimitNotice.showAt(pianoRollView, message);
+	}
+
+	/** An explicit tie never stretches a note or fills an existing rest. */
+	private void toggleTieAt(Point point, boolean removeOnly) {
+		if (point.x < 0 || point.y < 0) return;
+		if (MabiDLS.getInstance().getSequencer().isRunning()) {
+			showTieMessage("재생을 멈춘 뒤 Alt+클릭으로 이음줄을 편집하세요.");
+			return;
+		}
+		MMLNoteEvent note = pointToNote(point);
+		MMLEventList part = mmlManager.getActiveMMLPart();
+		if (note == null || part == null || note.getNote() < -1) {
+			showTieMessage("현재 파트의 노트를 Alt+클릭하면 다음 노트와 &로 연결합니다.");
+			return;
+		}
+		Set<MMLNoteEvent> selection = selectedNoteIdentities();
+		if (selection.size() > 1 && selection.contains(note)) {
+			editSelectedTies(part, selection, !removeOnly);
+			return;
+		}
+		MMLNoteEvent next = part.getTieSuccessor(note);
+		if (removeOnly && !note.isTieToNext() && !note.hasDeferredTieTo(next)) {
+			showTieMessage("이 노트에서 다음 음으로 이어지는 & 이음줄이 없습니다.");
+			return;
+		}
+		if (!note.isTieToNext() && next == null) {
+			showTieMessage("바로 이어지는 다음 노트가 없습니다. 마지막 음이나 쉼표를 건너뛰는 연결은 만들지 않습니다.");
+			return;
+		}
+		boolean enabled = !removeOnly && !note.isTieToNext();
+		if (enabled && pianoRollView.crossesInstrumentTieBoundary(note.getNote(), next.getNote())) {
+			if (!note.hasDeferredTieTo(next)) {
+				note.deferTieTo(next);
+				mmlManager.updateActivePart(false);
+			}
+			showTieLimit(0, 1);
+			return;
+		}
+		note.setTieToNext(enabled);
+		selectNote(null);
+		selectNote(note);
+		mmlManager.generateActiveTrack();
+		if (editObserver != null) editObserver.notifyUpdateEditState();
+		if (!enabled) {
+			showTieMessage("& 이음줄을 해제했습니다.");
+
+		} else {
+			showTieMessage("& 이음줄을 추가했습니다. 같은 노트를 Alt+클릭하면 해제합니다.");
+		}
+	}
+
+	private void recheckPitchEdits(MMLEventList part, Set<MMLNoteEvent> changed) {
+		if (changed.isEmpty()) return;
+		var result = new TiePitchUpdate();
+		result.apply(part, changed, pianoRollView::crossesInstrumentTieBoundary);
+		showPitchUpdate(result);
+	}
+
+	void showPitchUpdate(TiePitchUpdate result) {
+		if (result.blocked > 0) showTieLimit(result.restored, result.blocked);
+		else if (result.restored > 0) showTieMessage("음색 한계가 풀려 이음줄 " + result.restored + "개를 연결했습니다.");
+		pianoRollView.repaint();
+	}
+
+	private Set<MMLNoteEvent> selectedNoteIdentities() {
+		Set<MMLNoteEvent> selection = Collections.newSetFromMap(new IdentityHashMap<>());
+		selection.addAll(selectedNote);
+		return selection;
+	}
+
+	private void editSelectedTiesFromMenu(boolean enabled) {
+		MMLEventList part = mmlManager.getActiveMMLPart();
+		if (part != null) editSelectedTies(part, selectedNoteIdentities(), enabled);
+		updateTieMenuState();
+		pianoRollView.repaint();
+	}
+
+	/** Add and remove operate only on endpoint pairs inside the selection. */
+	private void editSelectedTies(MMLEventList part, Set<MMLNoteEvent> selection, boolean enabled) {
+		if (MabiDLS.getInstance().getSequencer().isRunning()) {
+			showTieMessage("재생을 멈춘 뒤 이음줄을 편집하세요.");
+			return;
+		}
+		List<MMLNoteEvent> notes = part.getMMLNoteEventList();
+		int eligible = 0;
+		int changed = 0;
+		int skipped = 0;
+		boolean newlyDeferred = false;
+		for (int i = 0; i + 1 < notes.size(); i++) {
+			MMLNoteEvent from = notes.get(i);
+			MMLNoteEvent to = notes.get(i + 1);
+			if (!selection.contains(from) || !selection.contains(to) ||
+					from.getNote() < -1 || to.getNote() < -1 || from.getEndTick() != to.getTickOffset()) continue;
+			eligible++;
+			boolean linked = from.isTieToNext() && part.getTieSuccessor(from) == to;
+			if (enabled && !linked && pianoRollView.crossesInstrumentTieBoundary(from.getNote(), to.getNote())) {
+				if (!from.hasDeferredTieTo(to)) {
+					from.deferTieTo(to);
+					newlyDeferred = true;
+				}
+				skipped++;
+				continue;
+			}
+			if (enabled ? !linked : from.isTieToNext() || from.hasDeferredTieTo(to)) {
+				from.setTieToNext(false);
+				if (enabled) from.setTieToNext(true);
+				changed++;
+			}
+		}
+		if (eligible == 0) {
+			showTieMessage("선택한 노트 중 바로 맞닿은 두 음이 없습니다. 쉼표나 선택하지 않은 노트는 건너뛰지 않습니다.");
+			return;
+		}
+		if (changed == 0 && skipped > 0) {
+			if (newlyDeferred) mmlManager.updateActivePart(false);
+			showTieLimit(0, skipped);
+			return;
+		}
+		if (changed == 0) {
+			showTieMessage(enabled ? "선택한 노트 사이는 이미 모두 &로 연결되어 있습니다." : "선택한 노트 사이에 해제할 & 이음줄이 없습니다.");
+			return;
+		}
+		mmlManager.generateActiveTrack();
+		if (editObserver != null) editObserver.notifyUpdateEditState();
+		if (skipped > 0) showTieLimit(changed, skipped);
+		else showTieMessage("선택한 노트 사이의 & 이음줄 " + changed + (enabled ? "개를 추가했습니다." : "개를 해제했습니다."));
+	}
+
+	private void updateTieMenuState() {
+		boolean canAdd = false;
+		boolean canRemove = false;
+		MMLEventList part = mmlManager.getActiveMMLPart();
+		if (part != null && !MabiDLS.getInstance().getSequencer().isRunning()) {
+			Set<MMLNoteEvent> selection = selectedNoteIdentities();
+			List<MMLNoteEvent> notes = part.getMMLNoteEventList();
+			for (int i = 0; i + 1 < notes.size(); i++) {
+				MMLNoteEvent from = notes.get(i), to = notes.get(i + 1);
+				if (!selection.contains(from) || !selection.contains(to) ||
+						from.getNote() < -1 || to.getNote() < -1 || from.getEndTick() != to.getTickOffset()) continue;
+				boolean linked = from.isTieToNext() && part.getTieSuccessor(from) == to;
+				canAdd |= !linked;
+				canRemove |= linked || from.hasDeferredTieTo(to);
+			}
+		}
+		addSelectedTiesMenu.setEnabled(canAdd);
+		removeSelectedTiesMenu.setEnabled(canRemove);
 	}
 
 	@Override
@@ -611,6 +861,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 			}
 		}
 		selectedNote.forEach(t -> t.setNote(t.getNote() + value));
+		recheckPitchEdits(editEventList, selectedNoteIdentities());
 		mmlManager.updateActivePart(true);
 	}
 
@@ -668,21 +919,19 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void paste(long startTick) {
-		if (!canPaste()) {
-			return;
-		}
+		pasteNotes(fromClipBoard(), startTick);
+	}
 
+	private void pasteNotes(MMLEventList clipEventList, long startTick) {
+		if (clipEventList == null || clipEventList.isEmpty()) return;
 		MMLEventList editEventList = mmlManager.getActiveMMLPart();
 		if (editEventList == null) {
 			return;
 		}
 		selectNote(null);
-		MMLEventList clipEventList = fromClipBoard();
 		int delta = (int)( startTick - clipEventList.getMMLNoteEventList().get(0).getTickOffset() );
-		for (MMLNoteEvent noteEvent : clipEventList.getMMLNoteEventList()) {
-			MMLNoteEvent addNote = noteEvent.clone();
-			addNote.setTickOffset(noteEvent.getTickOffset() + delta);
-			editEventList.addMMLNoteEvent(addNote);
+		var profile = TieBoundarySettings.profileFor(mmlManager.getActiveTrack(), mmlManager.getActiveMMLPartIndex());
+		for (MMLNoteEvent addNote : insertCopiedNotes(clipEventList, clipEventList.getMMLNoteEventList(), editEventList, delta, profile)) {
 			selectNote(addNote, true);
 		}
 
@@ -696,9 +945,8 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		if (editEventList == null) {
 			return;
 		}
-		MMLEventList clipEventList = new MMLEventList("");
+		MMLEventList clipEventList = snapshotSelectedNotes();
 		for (MMLNoteEvent noteEvent : selectedNote) {
-			clipEventList.addMMLNoteEvent(noteEvent);
 			editEventList.deleteMMLEvent(noteEvent);
 		}
 
@@ -710,13 +958,51 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void selectedCopy() {
-		MMLEventList clipEventList = new MMLEventList("");
-		for (MMLNoteEvent noteEvent : selectedNote) {
-			clipEventList.addMMLNoteEvent(noteEvent);
-		}
+		MMLEventList clipEventList = snapshotSelectedNotes();
 
 		toClipBoard(clipEventList);
 		editObserver.notifyUpdateEditState();
+	}
+
+	/** Clipboard generation may normalize dangling ties; never mutate the score. */
+	private MMLEventList snapshotSelectedNotes() {
+		MMLEventList snapshot = new MMLEventList("");
+		MMLEventList source = mmlManager.getActiveMMLPart();
+		if (source != null) insertCopiedNotes(source, selectedNote, snapshot, 0, null);
+		return snapshot;
+	}
+
+	/** A clipboard snapshot has no destination profile and keeps all selected endpoint pairs. */
+	static List<MMLNoteEvent> insertCopiedNotes(MMLEventList source, List<MMLNoteEvent> selected,
+			MMLEventList destination, int delta, GameInstrumentBoundaries.Profile destinationProfile) {
+		Set<MMLNoteEvent> selection = Collections.newSetFromMap(new IdentityHashMap<>());
+		selection.addAll(selected);
+		Map<MMLNoteEvent, MMLNoteEvent> copies = new IdentityHashMap<>();
+		Map<MMLNoteEvent, MMLNoteEvent> links = new IdentityHashMap<>();
+		List<MMLNoteEvent> orderedCopies = new ArrayList<>();
+		for (MMLNoteEvent original : source.getMMLNoteEventList()) {
+			if (!selection.contains(original)) continue;
+			MMLNoteEvent copy = original.clone();
+			copy.setTieToNext(false);
+			copy.setTickOffset(original.getTickOffset() + delta);
+			copies.put(original, copy);
+			orderedCopies.add(copy);
+			if (original.isTieToNext()) {
+				MMLNoteEvent next = source.getTieSuccessor(original);
+				if (next != null && selection.contains(next)) links.put(original, next);
+			}
+		}
+		for (MMLNoteEvent copy : orderedCopies) destination.addMMLNoteEvent(copy);
+		for (var link : links.entrySet()) {
+			MMLNoteEvent from = copies.get(link.getKey());
+			MMLNoteEvent to = copies.get(link.getValue());
+			if (destination.getTieSuccessor(from) == to
+					&& (destinationProfile == null || !destinationProfile.crosses(from.getNote(), to.getNote()))) {
+				from.setTieToNext(true);
+			}
+		}
+		destination.normalizeTies();
+		return orderedCopies;
 	}
 
 	@Override
@@ -831,6 +1117,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		selectedNote.sort(Comparator.comparingInt(t -> t.getTickOffset()));
 		int startTick = selectedNote.get(0).getTickOffset();
 		int tick = selectedNote.get(size-1).getEndTick() - startTick;
+		List<MMLNoteEvent[]> ties = snapshotTies(editEventList);
 		for (MMLNoteEvent noteEvent : selectedNote) {
 			editEventList.deleteMMLEvent(noteEvent);
 		}
@@ -842,6 +1129,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 			noteEvent.setTick(t2-t1);
 			editEventList.addMMLNoteEvent(noteEvent);
 		}
+		restoreTies(editEventList, ties);
 
 		selectNote(null);
 		editObserver.notifyUpdateEditState();
@@ -923,8 +1211,10 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 			return;
 		}
 		popupTargetNote = editEventList.searchOnTickOffset(tickOffset);
+		if (popupTargetNote == null) return;
 		velocityChangeMenu.setValue(popupTargetNote.getVelocity());
 		createTupletMenu.setEnabled(selectedNote.size() >= 3);
+		updateTieMenuState();
 
 		if (hasSelectedNote()) {
 			try {

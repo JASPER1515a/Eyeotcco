@@ -1,0 +1,8 @@
+/build/
+/dist/
+__pycache__/
+*.pem
+*.pfx
+*.msi
+user-data/
+/packaging/tmp*/

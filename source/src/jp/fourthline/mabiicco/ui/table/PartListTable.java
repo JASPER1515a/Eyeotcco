@@ -50,7 +50,7 @@ public final class PartListTable extends JTable {
 
 		private static final List<String> partNameList = List.of("melody", "chord1", "chord2", "song");
 
-		private InCheckTableModel(List<MMLTrack> trackList, boolean checkBox, int maxCount) {
+		private InCheckTableModel(List<MMLTrack> trackList, boolean checkBox, int maxCount, boolean includeSong) {
 			this.checkBox = checkBox;
 			this.maxCount = maxCount;
 			int trackIndex = 0;
@@ -63,6 +63,7 @@ public final class PartListTable extends JTable {
 				var trackName = track.getTrackName();
 				var text = new MMLText().setMMLText( track.getMabiMML() );
 				for (int i = 0; i < instEnable.length; i++) {
+					if (!includeSong && i >= 3) continue;
 					if (instEnable[i] || songExEnable[i]) {
 						var instName = instEnable[i] ? inst.toString() : songInst.toString();
 						var partName = AppResource.appText(partNameList.get(i));
@@ -84,6 +85,7 @@ public final class PartListTable extends JTable {
 
 		@Override
 		public Class<?> getColumnClass(int col){
+			if (dataList.isEmpty()) return checkBox && col == 0 ? Boolean.class : Object.class;
 			return getValueAt(0, col).getClass();
 		}
 
@@ -203,8 +205,13 @@ public final class PartListTable extends JTable {
 	 * @param checkBox trueであれば, 最初の列にチェックボックスを作成します.
 	 */
 	public PartListTable(List<MMLTrack> trackList, boolean checkBox, int maxCount) {
+		this(trackList, checkBox, maxCount, true);
+	}
+
+	/** Mobile output has only the three instrument parts; native callers retain song support. */
+	public PartListTable(List<MMLTrack> trackList, boolean checkBox, int maxCount, boolean includeSong) {
 		super();
-		checkTableModel = new InCheckTableModel(trackList, checkBox, maxCount);
+		checkTableModel = new InCheckTableModel(trackList, checkBox, maxCount, includeSong);
 		initialize(checkBox);
 	}
 
@@ -222,7 +229,7 @@ public final class PartListTable extends JTable {
 			getColumnModel().getColumn(0).setMaxWidth(20);
 			getColumnModel().getColumn(4).setMaxWidth(180);
 			setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-			setRowSelectionInterval(0, 0);
+			if (getRowCount() > 0) setRowSelectionInterval(0, 0);
 		}
 		getTableHeader().setReorderingAllowed(false);
 		setFocusable(false);

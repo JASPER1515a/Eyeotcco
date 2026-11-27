@@ -12,16 +12,26 @@ import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Stroke;
+import java.awt.event.MouseEvent;
+import java.awt.geom.CubicCurve2D;
 import java.util.List;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Optional;
 
 import javax.swing.JPanel;
 import javax.swing.JViewport;
+import javax.swing.ToolTipManager;
 import javax.swing.event.MouseInputListener;
 
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.MabiIccoProperties;
 import jp.fourthline.mabiicco.midi.InstClass;
 import jp.fourthline.mabiicco.midi.MabiDLS;
+import jp.fourthline.mabiicco.midi.TieSampleRegions;
+import jp.fourthline.mabiicco.midi.GameInstrumentBoundaries;
+import jp.fourthline.mabiicco.midi.GameTieVerification;
+import jp.fourthline.mabiicco.tie.TieBoundarySettings;
 import jp.fourthline.mabiicco.ui.color.ColorManager;
 import jp.fourthline.mabiicco.ui.color.ColorSet;
 import jp.fourthline.mabiicco.ui.color.ScaleColor;
@@ -29,6 +39,7 @@ import jp.fourthline.mmlTools.MMLEventList;
 import jp.fourthline.mmlTools.MMLNoteEvent;
 import jp.fourthline.mmlTools.MMLScore;
 import jp.fourthline.mmlTools.MMLTrack;
+import jp.fourthline.mmlTools.MMLTempoEvent;
 import jp.fourthline.mmlTools.Measure;
 import jp.fourthline.mmlTools.TimeSignature;
 import jp.fourthline.mmlTools.core.MMLTicks;
@@ -40,6 +51,13 @@ import jp.fourthline.mmlTools.core.MMLException;
  */
 public final class PianoRollView extends JPanel {
 	private static final long serialVersionUID = -7229093886476553295L;
+	private java.util.function.BiConsumer<Graphics2D, Integer> scorebookOverlayPainter;
+
+	/** Presentation only; cut selection is handled by the separate ruler bar. */
+	public void setScorebookOverlayPainter(java.util.function.BiConsumer<Graphics2D, Integer> painter) {
+		scorebookOverlayPainter = painter;
+		repaint();
+	}
 
 	public static final int OCTNUM = 9;
 
@@ -94,12 +112,21 @@ public final class PianoRollView extends JPanel {
 
 	// draw valid range
 	private InstClass relativeInst;
+	private final Map<InstClass, TieSampleRegions> tieRegionProfiles = new IdentityHashMap<>();
+	private TieSampleRegions tieSampleRegions = TieSampleRegions.from(null);
 
 	// スケール表示の色
 	private ScaleColor scaleColor = ScaleColor.C_MAJOR;
 
 	// pitch range border
 	private static final Color pitchRangeBorderColor = Color.RED;
+	// Retained only for callers of the legacy static helper; never drawn as game evidence.
+	private static final int[] TIE_BOUNDARIES = { 40, 52, 65 };
+	private static final Color TIE_COLOR = new Color(20, 105, 150);
+	private static final Color TIE_WARNING_COLOR = new Color(185, 95, 0);
+	private static final Color TIE_OBSERVED_COLOR = new Color(126, 57, 160);
+	private static final BasicStroke TIE_BOUNDARY_STROKE = new BasicStroke(1f,
+			BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] { 6f, 5f }, 0f);
 
 	public void setScaleColor(ScaleColor scaleColor) {
 		this.scaleColor = scaleColor;
@@ -153,6 +180,9 @@ public final class PianoRollView extends JPanel {
 		this.noteHeight = properties.pianoRollNoteHeight.get();
 		this.scaleColor = properties.scaleColor.get();
 		setSequenceTick(0);
+		// Dynamic note help only: a component-wide fallback follows the pointer
+		// across empty score space even after it leaves the edited tie.
+		ToolTipManager.sharedInstance().registerComponent(this);
 	}
 
 	/**
@@ -366,13 +396,21 @@ public final class PianoRollView extends JPanel {
 
 		paintMeasure(g2);
 		paintPitchRangeBorder(g2);
+		paintTieBoundaries(g2);
 
 		paintOtherTrack(g2);
 		paintActiveTrack(g2);
 		paintSelectedNote(g2);
+		paintExplicitTies(g2, mmlManager.getActiveMMLPart(), true, relativeInst);
 		paintNoteInfo(g2);
 		paintSelectingArea(g2);
+		if (scorebookOverlayPainter != null) {
+			Graphics2D overlay = (Graphics2D)g2.create();
+			try { scorebookOverlayPainter.accept(overlay, height); }
+			finally { overlay.dispose(); }
+		}
 		paintSequenceLine(g2, height);
+		paintBoundaryStatus(g2);
 
 		// 残りの領域があれば塗りつぶす
 		if (height < getHeight()) {
@@ -381,6 +419,165 @@ public final class PianoRollView extends JPanel {
 		}
 
 		g2.dispose();
+	}
+
+	/** Touching a reported boundary is deliberately marked for inspection too. */
+	public static boolean crossesTieBoundary(int from, int to) {
+		if (from == to || from < -1 || to < -1) return false;
+		int lower = Math.min(from, to);
+		int upper = Math.max(from, to);
+		for (int boundary : TIE_BOUNDARIES) {
+			if (lower <= boundary && upper >= boundary) return true;
+		}
+		return false;
+	}
+
+	public boolean crossesInstrumentTieBoundary(int from, int to) {
+		return TieBoundarySettings.profileFor(relativeInst).crosses(from, to);
+	}
+
+	private TieSampleRegions tieProfile(InstClass instrument) {
+		return tieRegionProfiles.computeIfAbsent(instrument, TieSampleRegions::from);
+	}
+
+	private void paintTieBoundaries(Graphics2D graphics) {
+		Graphics2D g = (Graphics2D) graphics.create();
+		var profile = TieBoundarySettings.profileFor(relativeInst);
+		if (TieBoundarySettings.showLocalZones()) {
+			for (int boundary : tieSampleRegions.boundaries()) {
+				if (java.util.Arrays.stream(profile.mmlBoundaries()).noneMatch(value -> value == boundary))
+					paintBoundaryLine(g, boundary, "로컬 음원 " + noteName(boundary), new Color(105, 105, 105), true);
+			}
+		}
+		for (int boundary : profile.mmlBoundaries())
+			paintBoundaryLine(g, boundary, "음색 경계 " + noteName(boundary), TIE_WARNING_COLOR, false);
+		if (relativeInst != null && relativeInst.getProgram() == 1029 && "flute".equals(profile.instrumentKey())) {
+			// This extra transition is a provisional observed tie case, not a sample boundary.
+			paintBoundaryLine(g, 48, "연결음 추가 관측 o4c · 재검증 필요", TIE_OBSERVED_COLOR, true);
+		}
+		g.dispose();
+	}
+
+	private static String noteName(int note) {
+		return MMLNoteEvent.keyToAbsNote(note).toLowerCase(java.util.Locale.ROOT);
+	}
+
+	private void paintBoundaryLine(Graphics2D g, int boundary, String label, Color color, boolean dotted) {
+		int left = viewport.getViewPosition().x;
+		int right = left + viewport.getExtentSize().width;
+		int y = convertNote2Y(boundary) + noteHeight.h;
+		g.setStroke(dotted ? new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] {2f, 5f}, 0f) : TIE_BOUNDARY_STROKE);
+		g.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 160));
+		g.drawLine(left, y, right, y);
+		int w = g.getFontMetrics().stringWidth(label);
+		int x = Math.max(left + 8, right - w - 10);
+		g.setColor(new Color(255, 250, 242, 235));
+		g.fillRoundRect(x - 3, y - 15, w + 6, 15, 4, 4);
+		g.setColor(color);
+		g.drawString(label, x, y - 3);
+	}
+
+	private void paintBoundaryStatus(Graphics2D graphics) {
+		var profile = TieBoundarySettings.profileFor(relativeInst);
+		String text = profile.hasDefinition() ? profile.displayName() + " · 보고서 음색 경계 (옥타브 변화와 구분)"
+				: "음색 경계: 자료 없음 · 이음줄 메뉴에서 악기 지정";
+		Graphics2D g = (Graphics2D) graphics.create();
+		int x = viewport.getViewPosition().x + 8;
+		int y = viewport.getViewPosition().y + 18;
+		g.setColor(new Color(255, 255, 255, 225));
+		g.fillRoundRect(x - 3, y - 13, g.getFontMetrics().stringWidth(text) + 6, 17, 4, 4);
+		g.setColor(Color.DARK_GRAY);
+		g.drawString(text, x, y);
+		g.dispose();
+	}
+
+	/** Match only the timing, volume and two-note chain actually recorded in game. */
+	public static Optional<GameTieVerification.Observation> measuredTie(MMLEventList part, MMLNoteEvent from, InstClass instrument) {
+		if (part == null || from == null || instrument == null || instrument.getProgram() != 1029 || !from.isTieToNext()
+				|| !"flute".equals(TieBoundarySettings.profileFor(instrument).instrumentKey())) return Optional.empty();
+		MMLNoteEvent to = part.getTieSuccessor(from);
+		if (to == null || from.isMute() || to.isMute() || from.getTick() != 48 || to.getTick() != 48
+				|| from.getVelocity() != 10 || to.getVelocity() != 10
+				|| (to.isTieToNext() && part.getTieSuccessor(to) != null)) return Optional.empty();
+		var notes = part.getMMLNoteEventList();
+		int index = notes.indexOf(from);
+		if (index > 0) {
+			var previous = notes.get(index - 1);
+			if (previous.isTieToNext() && part.getTieSuccessor(previous) == from) return Optional.empty();
+		}
+		if (MMLTempoEvent.searchOnTick(part.getGlobalTempoList(), from.getTickOffset()) != 120) return Optional.empty();
+		for (var tempo : part.getGlobalTempoList()) {
+			if (tempo.getTickOffset() > from.getTickOffset() && tempo.getTickOffset() < to.getEndTick() && tempo.getTempo() != 120)
+				return Optional.empty();
+		}
+		return GameTieVerification.loadBundled().findExact(1029, from.getNote(), from.getNote(), to.getNote(), 10, 2);
+	}
+
+	private void paintExplicitTies(Graphics2D graphics, MMLEventList part, boolean active, InstClass instrument) {
+		if (part == null) return;
+		var profile = TieBoundarySettings.profileFor(instrument);
+		Graphics2D g = (Graphics2D) graphics.create();
+		g.setStroke(new BasicStroke(active ? 2f : 1f));
+		for (MMLNoteEvent from : part.getMMLNoteEventList()) {
+			if (!from.isTieToNext()) continue;
+			MMLNoteEvent to = part.getTieSuccessor(from);
+			if (to == null || to.getTickOffset() < startViewTick || from.getEndTick() > endViewTick) continue;
+			int x1 = Math.max(convertTicktoX(from.getTickOffset()) + 1, convertTicktoX(from.getEndTick()) - 8);
+			int x2 = Math.min(convertTicktoX(to.getEndTick()) - 1, convertTicktoX(to.getTickOffset()) + 8);
+			int y1 = convertNote2Y(from.getNote()) + noteHeight.h / 2;
+			int y2 = convertNote2Y(to.getNote()) + noteHeight.h / 2;
+			boolean warning = profile.crosses(from.getNote(), to.getNote());
+			var observed = measuredTie(part, from, instrument);
+			Color color = observed.isPresent() ? TIE_OBSERVED_COLOR : warning ? TIE_WARNING_COLOR : TIE_COLOR;
+			g.setColor(color);
+			g.draw(new CubicCurve2D.Double(x1, y1, x1 + 6, y1 + 15, x2 - 6, y2 + 15, x2, y2));
+			if (active) {
+				String label = observed.map(row -> "& " + (row.octaveShift() > 0 ? "+" : "") + row.octaveShift() + "옥")
+						.orElse(warning ? "&△" : "&");
+				int x = (x1 + x2 - g.getFontMetrics().stringWidth(label)) / 2;
+				int y = (y1 + y2) / 2 + 15;
+				g.setColor(new Color(255, 255, 255, 235));
+				g.fillRoundRect(x - 2, y - 12, g.getFontMetrics().stringWidth(label) + 4, 15, 4, 4);
+				g.setColor(color);
+				g.drawString(label, x, y);
+			}
+		}
+		g.dispose();
+	}
+
+	@Override
+	public String getToolTipText(MouseEvent event) {
+		if (event == null || event.getX() < 0 || event.getY() < 0
+				|| event.getX() >= getWidth() || event.getY() >= getHeight()) return null;
+		MMLEventList part = mmlManager == null ? null : mmlManager.getActiveMMLPart();
+		if (part != null) {
+			MMLNoteEvent note = part.searchOnTickOffset(convertXtoTick(event.getX()));
+			if (note != null && note.getNote() == convertY2Note(event.getY())) {
+				if (selectNoteList != null && selectNoteList.size() > 1 && selectNoteList.stream().anyMatch(selected -> selected == note)) {
+					return "Alt+클릭: 선택 노트 사이 & 추가 · Alt+Shift+클릭 또는 오른쪽 메뉴: 선택 노트 사이 & 해제";
+				}
+				MMLNoteEvent next = part.getTieSuccessor(note);
+				String text = note.isTieToNext() ? "Alt+클릭: & 이음줄 해제" : "Alt+클릭: 다음 노트와 & 연결";
+				if (next == null) return text + " (바로 이어지는 다음 노트 없음)";
+				if (note.hasDeferredTieTo(next)) return "음색 한계로 보류된 이음줄 · 음높이를 바꾸면 다시 판정합니다. Alt+Shift+클릭으로 해제";
+				if (!note.isTieToNext() && crossesInstrumentTieBoundary(note.getNote(), next.getNote()))
+					return "음색 한계 · 이 두 음은 이음줄로 연결할 수 없습니다.";
+				var observation = measuredTie(part, note, relativeInst);
+				if (observation.isPresent()) {
+					int shift = observation.get().octaveShift();
+					return text + " · 게임 실측: 다음 음이 일반음보다 " + (shift > 0 ? "+" : "") + shift
+							+ "옥타브 (v10·t120·8분음표 두 음 연결 조건)";
+				}
+				var profile = TieBoundarySettings.profileFor(relativeInst);
+				if (relativeInst != null && relativeInst.getProgram() == 1029 && "flute".equals(profile.instrumentKey()) && Math.min(note.getNote(), next.getNote()) < 48 && Math.max(note.getNote(), next.getNote()) >= 48)
+					return text + " · o4c 연결음 추가 관측: 인접 두 음에서 옥타브 차이가 관측됐으나 재검증이 필요합니다.";
+				if (crossesInstrumentTieBoundary(note.getNote(), next.getNote())) {
+					return text + " · 보고서의 음색 경계를 넘습니다. 이 조건의 이음줄 옥타브 변화까지 확인한 것은 아닙니다.";
+				}
+				return text + (profile.hasDefinition() ? "" : " · 이 악기의 경계 자료가 지정되지 않았습니다.");
+			}
+		}
+		return null;
 	}
 
 	private void paintOctPianoLine(Graphics2D g, int pos, int startOffsetX) {
@@ -628,6 +825,14 @@ public final class PianoRollView extends JPanel {
 				colorIndex++;
 			}
 			paintMMLPart(g, targetPart.getMMLNoteEventList(), rectColor, fillColor, false);
+			int program = track.getProgram();
+			if (i == 3) {
+				// Missing soundbanks must still allow the score to be drawn.
+				program = MabiDLS.getInstance().getInstByProgram(program) != null
+						? MabiDLS.getInstance().selectSongProgram(program, track.getSongProgram())
+						: (track.getSongProgram() >= 0 ? track.getSongProgram() : program);
+			}
+			paintExplicitTies(g, targetPart, false, MabiDLS.getInstance().getInstByProgram(program));
 		}
 	}
 
@@ -700,6 +905,7 @@ public final class PianoRollView extends JPanel {
 
 	public void setRelativeInst(InstClass inst) {
 		this.relativeInst = inst;
+		this.tieSampleRegions = tieProfile(inst);
 		repaint();
 	}
 }

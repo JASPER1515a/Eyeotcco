@@ -30,6 +30,22 @@ public final class MMLScore implements Cloneable {
 	private final List<TimeSignature> timeSignatureList = new ArrayList<>();
 	private final Map<Integer, BarLineType> barLineTypeMap = new LinkedHashMap<>();
 
+	/** Optional Eyeotcco editing metadata, kept with both saved files and undo snapshots. */
+	public record ScorebookPlan(boolean manual, boolean multiple, int scoreCount, int charLimit,
+			boolean allowNopt, boolean allowSustainSplit, List<Integer> cuts) {
+		public ScorebookPlan {
+			if (scoreCount < 2 || scoreCount > 24 || charLimit < 1 || charLimit > 2400)
+				throw new IllegalArgumentException("Invalid scorebook settings");
+			cuts = cuts.stream().filter(tick -> tick > 0).distinct().sorted().toList();
+		}
+		public ScorebookPlan withCuts(List<Integer> values) {
+			return new ScorebookPlan(true, multiple, scoreCount, charLimit, allowNopt, allowSustainSplit, values);
+		}
+	}
+	private ScorebookPlan scorebookPlan;
+	public ScorebookPlan getScorebookPlan() { return scorebookPlan; }
+	public void setScorebookPlan(ScorebookPlan plan) { scorebookPlan = plan; }
+
 	public static final int MAX_TRACK = 24;
 
 	/** mabi64 合奏ズレ補正 */

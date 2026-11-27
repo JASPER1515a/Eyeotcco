@@ -35,6 +35,25 @@ public final class MMLTickTable {
 	}
 
 	private Switch tableInvSwitch = null;
+	private final ThreadLocal<Switch> threadTable = new ThreadLocal<>();
+
+	public interface TableScope extends AutoCloseable {
+		@Override void close();
+	}
+
+	/** A background read-only conversion must not change the live editor's table. */
+	public TableScope useThreadTable(Switch value) {
+		Objects.requireNonNull(value);
+		Switch previous = threadTable.get();
+		Thread owner = Thread.currentThread();
+		threadTable.set(value);
+		return () -> {
+			if (Thread.currentThread() != owner) throw new IllegalStateException("Table scope belongs to another thread");
+			if (previous == null) threadTable.remove(); else threadTable.set(previous);
+		};
+	}
+	/** Allows an exclusive, read-only export check to restore the active table. */
+	public Switch getTableInvSwitch() { return tableInvSwitch; }
 	public void tableInvSwitch(Switch sw) {
 		tableInvSwitch = sw;
 	}
@@ -58,8 +77,10 @@ public final class MMLTickTable {
 	}
 
 	IntMap<MMLPattern> getInvTable() {
-		if (tableInvSwitch != null) {
-			switch (tableInvSwitch) {
+		Switch effective = threadTable.get();
+		if (effective == null) effective = tableInvSwitch;
+		if (effective != null) {
+			switch (effective) {
 			case FULL: return tickInvTable;
 			case MB:   return tickInvTableForMb;
 			}
