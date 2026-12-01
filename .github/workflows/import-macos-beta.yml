@@ -1,0 +1,27 @@
+name: Prepare recorded macOS beta source
+on:
+  push:
+    branches: [build/macos-1.5-beta-staging]
+    paths: [macos-source.sha256]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and import beta source from the repository draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp macos-source.sha256 "$RUNNER_TEMP/"
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft) | .assets[] | select(.name == "macos-source.patch.gz") | .id] | if length == 1 then .[0] else error("Expected one candidate input") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/macos-source.patch.gz"
+          (cd "$RUNNER_TEMP" && sha256sum -c macos-source.sha256)
+          git switch --detach e9dd25453e3d064e50d44eb2d1098828dbd8d16e
+          gzip -dc "$RUNNER_TEMP/macos-source.patch.gz" | git apply --index --binary --whitespace=nowarn -
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Prepare Eyeotcco 1.5 beta with the recorded sound pack'
+          git push origin HEAD:refs/heads/release/1.5-beta
