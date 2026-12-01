@@ -1,0 +1,292 @@
+name: Package and test native macOS updater for 1.5.2
+on:
+  push:
+    branches: [build/macos-1.5-beta-staging]
+    paths: [.github/workflows/package-macos-152-update.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eyeotcco-152-macos-draft
+  cancel-in-progress: false
+env:
+  QA_DRAFT: "464571517"
+  OVERLAY_SHA: "a66fd22eb3977a5036bae55f11799150edf104af9c09c6a82144ffbcef1de9bf"
+jobs:
+  package:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Retrieve the prior native ZIPs and the pinned update overlay
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          api="repos/$GITHUB_REPOSITORY/releases"
+          gh api "$api/$QA_DRAFT" | jq -e '.draft == true' >/dev/null
+          gh api --paginate "$api/$QA_DRAFT/assets?per_page=100" --slurp | jq 'add' > original.json
+          download() {
+            local name="$1" dest="$2" id sha
+            id=$(jq -er --arg name "$name" '[.[]|select(.name==$name and .state=="uploaded")] | select(length==1) | .[0].id' original.json)
+            sha=$(jq -er --argjson id "$id" '.[] | select(.id==$id) | .digest | select(test("^sha256:[0-9a-f]{64}$"))|ltrimstr("sha256:")' original.json)
+            gh api -H 'Accept: application/octet-stream' "$api/assets/$id" > "$dest"
+            printf '%s  %s\n' "$sha" "$dest" | shasum -a 256 -c -
+          }
+          download Eyeotcco-1.5-beta-macOS-x86_64.zip intel.zip
+          download Eyeotcco-1.5-beta-macOS-arm64-crossbuilt.zip arm.zip
+          download mac-update-overlay.zip overlay.zip
+          printf '%s  %s\n' "$OVERLAY_SHA" overlay.zip | shasum -a 256 -c -
+          mkdir overlay
+          ditto -x -k overlay.zip overlay
+      - name: Repack both native Java runtimes and verify their signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/repack-native.py" <<'PY'
+          """Overlay the Mac update helper onto an audited native 1.5.2 ZIP on macOS."""
+          
+          from pathlib import Path
+          import hashlib
+          import os
+          import plistlib
+          import shutil
+          import subprocess
+          import sys
+          import tempfile
+          import zipfile
+          
+          
+          def run(*args):
+              return subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True).stdout
+          
+          
+          def digest(path):
+              hasher = hashlib.sha256()
+              with path.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                      hasher.update(chunk)
+              return hasher.hexdigest()
+          
+          
+          def runtime_inventory(root):
+              entries = {}
+              for file in root.rglob("*"):
+                  mode = file.lstat().st_mode
+                  if file.is_symlink():
+                      if not file.resolve(strict=True).is_relative_to(root.resolve()):
+                          raise ValueError(f"escaping runtime symlink {file}")
+                      value = os.readlink(file)
+                  elif file.is_file():
+                      value = digest(file)
+                  elif file.is_dir():
+                      value = ""
+                  else:
+                      raise ValueError(f"Unexpected runtime file type {file}")
+                  entries[file.relative_to(root)] = (mode, value)
+              return entries
+          
+          
+          def audit_native(runtime, arch, seal_unsigned=False):
+              images = []
+              newly_sealed = set()
+              magics = {bytes.fromhex(n) for n in (
+                  "feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
+              for p in runtime.rglob("*"):
+                  if p.is_symlink() or not p.is_file():
+                      continue
+                  with p.open("rb") as f:
+                      if f.read(4) not in magics:
+                          continue
+                  if "Mach-O" not in run("/usr/bin/file", "-b", p):
+                      continue
+                  run("/usr/bin/lipo", p, "-verify_arch", arch)
+                  info = subprocess.run(["/usr/bin/codesign", "-d", p], capture_output=True)
+                  if info.returncode == 0:
+                      run("/usr/bin/codesign", "--verify", "--strict", p)
+                  elif seal_unsigned and b"not signed at all" in info.stderr:
+                      run("/usr/bin/codesign", "--sign", "-", "--timestamp=none", p)
+                      run("/usr/bin/codesign", "--verify", "--strict", p)
+                      newly_sealed.add(p.relative_to(runtime))
+                  else:
+                      raise ValueError(f"Invalid or missing code signature for {p}")
+                  images.append(p.relative_to(runtime).as_posix())
+              if not {"bin/java", "lib/server/libjvm.dylib"} <= set(images):
+                  raise ValueError("Expected native Java executable and JVM")
+              print(f"{len(images)} {arch} native images verified")
+              return newly_sealed
+          
+          
+          def single_app(root):
+              (app,) = root.glob("*/Eyeotcco.app")
+              return app
+          
+          
+          def canonical_zip(ditto_zip, output):
+              # Keep the AppleDouble sidecar files (including the shell launcher's code
+              # signature), modes and symlinks, using ordinary ZIP local/central headers.
+              with zipfile.ZipFile(ditto_zip) as src, zipfile.ZipFile(output, "w") as dst:
+                  for member in sorted(src.infolist(), key=lambda m: m.filename):
+                      info = zipfile.ZipInfo(member.filename, (2026,12,1,0,0,0))
+                      info.create_system = 3
+                      info.external_attr = member.external_attr
+                      info.compress_type = zipfile.ZIP_STORED if member.is_dir() else zipfile.ZIP_DEFLATED
+                      with src.open(member) as inp, dst.open(info, "w") as out:
+                          shutil.copyfileobj(inp, out, length=1024*1024)
+          
+          
+          def repack(original, overlay, arch, output, verification_dir):
+              with tempfile.TemporaryDirectory() as tmp:
+                  work = Path(tmp)
+                  run("/usr/bin/ditto", "-x", "-k", original, work / "old")
+                  app = single_app(work / "old")
+                  contents = app / "Contents"
+                  with (contents / "Info.plist").open("rb") as stream:
+                      info = plistlib.load(stream)
+                  if (info["CFBundleIdentifier"], info["CFBundleVersion"]) != ("io.github.jasper1515a.eyeotcco", "1.5.2"):
+                      raise ValueError("Unexpected app identity or version")
+                  runtime = contents / "runtime"
+                  before = runtime_inventory(runtime)
+                  bank = contents / "Resources/soundpack/Eopneunbyeol.dls"
+                  if digest(bank) != "8f0dfe3bcdfe5cdcf1467de4bc9cce60f8718a2a1493bdcead2e33b21b9bd7fc":
+                      raise ValueError("Unexpected sound bank")
+                  signature = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=4", app], capture_output=True)
+                  if signature.returncode == 0:
+                      run("/usr/bin/codesign", "--verify", "--strict", app)
+                      if b"Signature=adhoc" not in signature.stderr:
+                          raise ValueError("This app requires its original Developer ID signing identity")
+                  elif b"not signed at all" not in signature.stderr:
+                      raise ValueError("Invalid original app signature")
+                  payload = overlay / "Contents"
+                  if not (payload / "MacOS/Eyeotcco").is_file() or not (payload / "Resources/updater").is_dir():
+                      raise ValueError("Incomplete release overlay")
+                  changed = []
+                  for src in sorted(payload.rglob("*")):
+                      if src.is_symlink():
+                          raise ValueError(f"Unexpected overlay symlink {src}")
+                      if src.is_dir():
+                          continue
+                      rel = src.relative_to(payload)
+                      if rel.as_posix() != "MacOS/Eyeotcco" and rel.parts[:2] != ("Resources", "updater"):
+                          raise ValueError(f"Unexpected overlay file {rel}")
+                      dest = contents / rel
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(src, dest)
+                      changed.append(rel)
+                  (contents / "MacOS/Eyeotcco").chmod(0o755)
+                  run("/bin/sh", "-n", contents / "MacOS/Eyeotcco")
+                  # Keep all existing valid vendor signatures. Seal only unsigned native
+                  # runtime binaries, followed by the outer application after editing.
+                  newly_sealed = audit_native(runtime, arch, seal_unsigned=True)
+                  sealed = runtime_inventory(runtime)
+                  if before.keys() != sealed.keys() or any(
+                      before[p] != sealed[p] for p in before if p not in newly_sealed
+                  ):
+                      raise ValueError("Runtime changed outside the newly sealed Mach-O files")
+                  run("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", app)
+                  run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
+                  output.parent.mkdir(parents=True, exist_ok=True)
+                  ditto_zip = work / "sealed.zip"
+                  run("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app.parent, ditto_zip)
+                  canonical_zip(ditto_zip, output)
+                  run("/usr/bin/ditto", "-x", "-k", output, verification_dir)
+                  final = single_app(verification_dir) / "Contents"
+                  if runtime_inventory(final / "runtime") != sealed:
+                      raise ValueError("The embedded runtime changed in transit")
+                  audit_native(final / "runtime", arch)
+                  run("/usr/bin/codesign", "--verify", "--deep", "--strict", final.parent)
+                  for rel in changed:
+                      if digest(final / rel) != digest(payload / rel):
+                          raise ValueError(f"Repacked file mismatch {rel}")
+                  if not os.access(final / "MacOS/Eyeotcco", os.X_OK):
+                      raise ValueError("Launcher not executable")
+                  print(output.name, digest(output), output.stat().st_size)
+          
+          
+          if __name__ == "__main__":
+              src, overlay, arch, output, verification = sys.argv[1:]
+              if arch not in {"arm64", "x86_64"}:
+                  raise ValueError(arch)
+              repack(Path(src), Path(overlay), arch, Path(output), Path(verification))
+          PY
+          mkdir -p packages intel-verify arm-verify
+          python3 "$RUNNER_TEMP/repack-native.py" intel.zip overlay x86_64 packages/Eyeotcco-1.5.2-macOS-x86_64.zip intel-verify
+          python3 "$RUNNER_TEMP/repack-native.py" arm.zip overlay arm64 packages/Eyeotcco-1.5.2-macOS-arm64.zip arm-verify
+          apple_app=(intel-verify/*/Eyeotcco.app)
+          "$PWD/${apple_app[0]}/Contents/runtime/bin/java" -version
+          cat > "$RUNNER_TEMP/ArchiveProbe.java" <<'JAVA'
+          import java.nio.file.Path;
+          class ArchiveProbe {
+            public static void main(String[] files) throws Exception {
+              for (String f : files) System.out.println("Production parser accepts " + f + " -> " + MacUpdateArchive.validate(Path.of(f)));
+            }
+          }
+          JAVA
+          updater="$PWD/${apple_app[0]}/Contents/Resources/updater"
+          "$JAVA_HOME/bin/javac" --release 17 -cp "$updater" -d "$RUNNER_TEMP" "$RUNNER_TEMP/ArchiveProbe.java"
+          "$PWD/${apple_app[0]}/Contents/runtime/bin/java" -cp "$RUNNER_TEMP:$updater" ArchiveProbe packages/*.zip
+          bash overlay/qa/verify-macos-update.sh "$PWD/${apple_app[0]}" x86_64
+          shasum -a 256 packages/*.zip
+      - name: Preserve packages and native QA fixtures for the ARM test
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-152-updater-verified-on-intel
+          path: |
+            packages/*.zip
+            overlay/qa/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Attach each generated ZIP to the private distribution draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          gh api --paginate "$api?per_page=100" --slurp | jq 'add' > releases.json
+          id=$(jq -er '[.[] | select(.draft and .tag_name=="v1.5.2")] | select(length==1) | .[0].id' releases.json)
+          test "$id" != "$QA_DRAFT"
+          for f in packages/*.zip; do
+            name=${f##*/}
+            sha=$(shasum -a 256 "$f" | awk '{print $1}')
+            gh api "$api/$id" | jq -e '.draft and .tag_name=="v1.5.2"' >/dev/null
+            gh api --paginate "$api/$id/assets?per_page=100" --slurp | jq 'add' > assets.json
+            if jq -e --arg n "$name" '.[] | select(.name==$n)' assets.json >/dev/null; then
+              jq -e --arg n "$name" --arg d "sha256:$sha" '.[] | select(.name==$n and .state=="uploaded" and .digest==$d)' assets.json >/dev/null
+            else
+              gh api --method POST -H 'Content-Type: application/zip' --input "$f" \
+                "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$name" > receipt.json
+              jq -e --arg n "$name" --arg d "sha256:$sha" '.name==$n and .state=="uploaded" and .digest==$d' receipt.json >/dev/null
+            fi
+            printf '%s %s %s\n' "$name" "$(wc -c < "$f"|tr -d ' ')" "$sha"
+          done
+  arm-native:
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-152-updater-verified-on-intel
+      - name: Exercise the packaged updater on Apple Silicon
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          mkdir arm-verify
+          ditto -x -k packages/Eyeotcco-1.5.2-macOS-arm64.zip arm-verify
+          apple_app=(arm-verify/*/Eyeotcco.app)
+          "$PWD/${apple_app[0]}/Contents/runtime/bin/java" -version
+          bash overlay/qa/verify-macos-update.sh "$PWD/${apple_app[0]}" arm64
