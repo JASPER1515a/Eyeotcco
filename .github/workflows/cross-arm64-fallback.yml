@@ -1,0 +1,207 @@
+name: Assemble Apple Silicon fallback on Intel
+on:
+  push:
+    branches: [build/macos-1.5-beta-staging]
+    paths: [.github/workflows/cross-arm64-fallback.yml]
+permissions:
+  contents: read
+concurrency:
+  group: eyeotcco-private-arm64-fallback
+  cancel-in-progress: false
+jobs:
+  assemble:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    runs-on: macos-15-intel
+    timeout-minutes: 28
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INTEL_ASSET: Eyeotcco-1.5-beta-macOS-x86_64.zip
+      NATIVE_ASSET: Eyeotcco-1.5-beta-macOS-arm64.zip
+      FALLBACK_ASSET: Eyeotcco-1.5-beta-macOS-arm64-crossbuilt.zip
+      EXPECTED_SHA: f8d470ded55adf29043b040f4690d477988218811b78b77f3223c595befaf957
+    steps:
+      - name: Select the existing QA draft and verify the Intel ZIP
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == true and .name == "이엇꼬 1.5 베타 macOS 검증") | .id' > draft-ids
+          test "$(wc -l < draft-ids | tr -d ' ')" = 1
+          draft=$(cat draft-ids)
+          echo "draft=$draft" >> "$GITHUB_OUTPUT"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$draft/assets?per_page=100" \
+            --jq '.[] | [.id,.name] | @tsv' > asset-list
+          if awk -F '\t' -v n="$NATIVE_ASSET" -v f="$FALLBACK_ASSET" '$2==n || $2==f {found=1} END{exit !found}' asset-list; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "A native or fallback asset already exists in the draft."
+            exit 0
+          fi
+          id=$(awk -F '\t' -v n="$INTEL_ASSET" '$2==n {print $1}' asset-list)
+          [[ "$id" =~ ^[0-9]+$ ]]
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > intel.zip
+          printf '%s  intel.zip\n' "$EXPECTED_SHA" | shasum -a 256 -c -
+          mkdir original
+          /usr/bin/ditto -x -k intel.zip original
+      - name: Resolve and verify the official Temurin 17 ARM64 macOS JRE
+        if: steps.source.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+            'https://api.adoptium.net/v3/assets/latest/17/hotspot?architecture=aarch64&image_type=jre&os=mac&vendor=eclipse' \
+            -o vendor.json
+          url=$(jq -er '[.[] | select(.vendor=="eclipse" and .binary.os=="mac" and .binary.architecture=="aarch64" and .binary.image_type=="jre" and .version.major==17) | .binary.package.link] | unique | if length==1 then .[0] else error("Expected one matching GA package") end' vendor.json)
+          [[ "$url" == https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17*/OpenJDK17U-jre_aarch64_mac_hotspot_*.tar.gz ]]
+          published=$(jq -er --arg url "$url" '.[] | select(.binary.package.link==$url) | .binary.package.checksum' vendor.json)
+          [[ "$published" =~ ^[0-9a-fA-F]{64}$ ]]
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$url.sha256.txt" -o vendor.sha256
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$url" -o vendor.tar.gz
+          digest=$(awk 'NR==1{print $1}' vendor.sha256)
+          [[ "$digest" == "$published" ]]
+          echo "Official Temurin image: ${url##*/}"
+          printf '%s  vendor.tar.gz\n' "$digest" | shasum -a 256 -c -
+          mkdir vendor
+          tar -xzf vendor.tar.gz -C vendor
+      - name: Replace the Intel runtime, validate the Mach-O images and ZIP round trip
+        if: steps.source.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          python3 - <<'PY'
+          import hashlib, os, re, shutil, stat, subprocess, zipfile
+          import plistlib
+          from pathlib import Path
+          root = Path.cwd()
+          def only(items):
+              result = list(items)
+              if len(result) != 1:
+                  raise RuntimeError(f"Expected one match, found {len(result)}")
+              return result[0]
+          def check(ok, message):
+              if not ok:
+                  raise RuntimeError(message)
+          def run(*args):
+              subprocess.run(args, check=True)
+          def digest(file):
+              h = hashlib.sha256()
+              with file.open("rb") as stream:
+                  for block in iter(lambda: stream.read(1024 * 1024), b""):
+                      h.update(block)
+              return h.hexdigest()
+          def payload(base, application=False):
+              result = {}
+              for p in base.rglob("*"):
+                  rel = p.relative_to(base)
+                  if application and (rel.parts[:2] in (("Contents","runtime"), ("Contents","_CodeSignature"))):
+                      continue
+                  st = p.lstat()
+                  if p.is_symlink():
+                      value = os.readlink(p)
+                  elif p.is_file():
+                      value = digest(p)
+                  elif p.is_dir():
+                      value = None
+                  else:
+                      raise RuntimeError("Unexpected special file")
+                  result[rel] = (stat.S_IFMT(st.st_mode), stat.S_IMODE(st.st_mode), value)
+              return result
+          def macho_files(base):
+              magic = {bytes.fromhex(x) for x in ("feedface","cefaedfe","feedfacf","cffaedfe",
+                                                   "cafebabe","bebafeca","cafebabf","bfbafeca")}
+              for p in base.rglob("*"):
+                  if p.is_symlink() or not p.is_file():
+                      continue
+                  with p.open("rb") as stream:
+                      if stream.read(4) not in magic:
+                          continue
+                  if "Mach-O" in subprocess.check_output(["file", "-b", p], text=True):
+                      yield p
+          def audit(app, sign_missing=False):
+              c = app / "Contents"
+              runtime = c / "runtime"
+              for p in runtime.rglob("*"):
+                  if p.is_symlink():
+                      target = p.resolve(strict=True)
+                      check(target.is_relative_to(runtime.resolve()), "JRE link escapes its runtime")
+              release = (runtime / "release").read_text()
+              check(re.search(r'^JAVA_VERSION="17(?:[.+-][0-9A-Za-z.+-]+)?"$', release, re.M), "Wrong Java version")
+              check(re.search(r'^OS_ARCH="(?:aarch64|arm64)"$', release, re.M), "Wrong JRE architecture")
+              for p in ("bin/java", "lib/server/libjvm.dylib", "lib/libawt_lwawt.dylib","lib/modules"):
+                  check((runtime / p).is_file(), "Missing JRE component: " + p)
+              for p in (runtime/"bin/java", c/"MacOS/Eyeotcco"):
+                  check(os.access(p, os.X_OK), "Launcher lost execute permission")
+              with (c/"Info.plist").open("rb") as f:
+                  check(plistlib.load(f)["CFBundleExecutable"] == "Eyeotcco", "Incorrect Finder launcher")
+              files = list(macho_files(app))
+              check(runtime / "bin/java" in files and runtime / "lib/server/libjvm.dylib" in files, "Missing native JVM")
+              for p in files:
+                  run("lipo", "-verify_arch", "arm64", p)
+                  sig = subprocess.run(["codesign", "-d", p], capture_output=True)
+                  if sig.returncode:
+                      check(sign_missing and p.is_relative_to(runtime) and b"not signed at all" in sig.stderr,
+                            "Missing or unrecognized code signature")
+                      run("codesign", "--sign", "-", "--timestamp=none", p)
+                  run("codesign", "--verify", "--strict", p)
+              print(f"Verified {len(files)} ARM64 Mach-O images, both launchers, and the vendor runtime")
+          app = only((root/"original").glob("*/Eyeotcco.app"))
+          c = app/"Contents"
+          runtime = c/"runtime"
+          check(runtime.is_dir() and not runtime.is_symlink(), "Expected a bundled Intel runtime")
+          run("lipo", "-verify_arch", "x86_64", runtime/"bin/java")
+          baseline = payload(app, application=True)
+          for p in ("app/Eyeotcco.jar","app/MabiIcco.jar","soundpack/Eopneunbyeol.dls","java-options"):
+              check((c/"Resources"/p).is_file(), "Reference payload incomplete")
+          vendor = only((root/"vendor").glob("*/Contents/Home"))
+          check((vendor/"bin/java").is_file(), "No vendor executable")
+          # Displace the whole Intel image so no Intel libraries survive the replacement.
+          runtime.rename(root/"original-intel-runtime")
+          run("ditto", vendor, runtime)
+          audit(app, sign_missing=True)
+          if (c/"_CodeSignature").is_dir():
+              # Refresh only the wrapper seal. Audit preserves all existing vendor signatures.
+              run("codesign","--force","--sign","-","--timestamp=none",app)
+              run("codesign","--verify","--strict",app)
+          check(payload(app, application=True) == baseline, "Application payload changed")
+          content = payload(app.parent)
+          output = root/os.environ["FALLBACK_ASSET"]
+          run("ditto", "-c", "-k", "--keepParent", app.parent, output)
+          rebuilt = root/"roundtrip"
+          rebuilt.mkdir()
+          run("ditto", "-x", "-k", output, rebuilt)
+          extracted = only(rebuilt.glob("*/Eyeotcco.app"))
+          check(payload(extracted.parent) == content, "ZIP changed permissions, links or payload")
+          audit(extracted)
+          print("ZIP SHA-256",digest(output),"; structural ARM64 verification only; ARM runtime was not executed")
+          PY
+      - name: Add the separately named ZIP to the same private QA draft
+        if: steps.source.outputs.skip != 'true'
+        env:
+          DRAFT: ${{ steps.source.outputs.draft }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/releases/$DRAFT" --jq \
+            'select(.draft == true and .name == "이엇꼬 1.5 베타 macOS 검증") | .id' | grep -Fxq "$DRAFT"
+          gh api --paginate "$repo/releases/$DRAFT/assets?per_page=100" --jq '.[].name' > asset-names
+          if grep -Fxq "$NATIVE_ASSET" asset-names || grep -Fxq "$FALLBACK_ASSET" asset-names; then
+            echo "Another build already supplied the draft asset."
+            exit 0
+          fi
+          sha=$(shasum -a 256 "$FALLBACK_ASSET" | awk '{print $1}')
+          gh api --method POST -H 'Content-Type: application/zip' --input "$FALLBACK_ASSET" \
+            "https://uploads.github.com/$repo/releases/$DRAFT/assets?name=$FALLBACK_ASSET" > receipt.json
+          jq -e --arg name "$FALLBACK_ASSET" --arg digest "sha256:$sha" \
+            '.state=="uploaded" and .name==$name and .digest==$digest' receipt.json >/dev/null
+          echo "Stored a structurally verified ARM64 ZIP in the QA draft. ARM64 execution is pending."
