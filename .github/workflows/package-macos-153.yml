@@ -1,0 +1,241 @@
+name: Package native Mac apps for 1.5.3
+on:
+  push:
+    paths: ['.github/workflows/package-macos-153.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eyeotcco-native-153
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch the verified editor payload and original signed Java runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          api="repos/$GITHUB_REPOSITORY/releases"
+          id=$(gh api --paginate "$api?per_page=100" --slurp | jq -er 'add | [.[] | select(.draft and .tag_name=="v1.5.3")] | select(length==1) | .[0].id')
+          echo "DRAFT_ID=$id" >> "$GITHUB_ENV"
+          asset=$(gh api --paginate "$api/$id/assets?per_page=100" --slurp | jq -er 'add | [.[] | select(.name=="Eyeotcco-1.5.3-macOS.zip" and .state=="uploaded")] | select(length==1) | .[0].id')
+          gh api -H 'Accept: application/octet-stream' "$api/assets/$asset" > editor.zip
+          src="https://github.com/$GITHUB_REPOSITORY/releases/download/v1.5.2"
+          for arch in x86_64 arm64; do curl --fail --silent --show-error --location --retry 3 "$src/Eyeotcco-1.5.2-macOS-$arch.zip" -o "$arch.zip"; done
+          shasum -a 256 -c <<'SHA'
+          d628e1f4e2025fa46154009b3d1198f7ed5968d9f7d8540e09cf4ef84379c598  editor.zip
+          7165ff09bf198251ca50d84fc078962953794c971c227cc23a55eaa2add58e7d  x86_64.zip
+          db0d40ccad1c753916c99a5342d472833cdcc4452914b051b7e98ba847e34c2a  arm64.zip
+          SHA
+      - name: Sign both bundles, check the installed 1.5.2 ZIP parser and verify extracted signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p packages qa
+          cat > qa/ArchiveProbe.java <<'JAVA'
+          import java.nio.file.Path;
+          class ArchiveProbe {
+              public static void main(String[] args) throws Exception {
+                  System.out.println(MacUpdateArchive.validate(Path.of(args[0])));
+              }
+          }
+          JAVA
+          for arch in x86_64 arm64; do
+            mkdir -p "old-$arch" "new-$arch" "checked-$arch"
+            ditto -x -k "$arch.zip" "old-$arch"
+            ditto -x -k editor.zip "new-$arch"
+            old=("old-$arch"/*/Eyeotcco.app)
+            new=("new-$arch"/*/Eyeotcco.app)
+            old=${old[0]}; new=${new[0]}
+            oldcontents="$old/Contents"; contents="$new/Contents"
+            test "$(plutil -extract CFBundleVersion raw "$oldcontents/Info.plist")" = 1.5.2
+            test "$(plutil -extract CFBundleVersion raw "$contents/Info.plist")" = 1.5.3
+            test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = io.github.jasper1515a.eyeotcco
+            codesign --verify --deep --strict "$old"
+            mv "$contents/MacOS/Eyeotcco" "$contents/Resources/Eyeotcco-launch.sh"
+            sh -n "$contents/Resources/Eyeotcco-launch.sh"
+            ditto "$oldcontents/MacOS/Eyeotcco" "$contents/MacOS/Eyeotcco"
+            ditto "$oldcontents/runtime" "$contents/runtime"
+            diff -qr "$oldcontents/runtime" "$contents/runtime" >/dev/null
+            for file in "$oldcontents/MacOS/Eyeotcco" "$contents/runtime/bin/java" "$contents/runtime/lib/server/libjvm.dylib"; do
+              lipo "$file" -verify_arch "$arch"
+              codesign --verify --strict "$file"
+            done
+            test ! -e "$contents/Resources/soundpack"
+            codesign --force --sign - --timestamp=none "$new"
+            codesign --verify --deep --strict "$new"
+            native="packages/Eyeotcco-1.5.3-macOS-$arch.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$(dirname "$new")" "original-$arch.zip"
+            python3 - "original-$arch.zip" "$native" <<'PY'
+          import shutil, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2], "w") as target:
+              for entry in sorted(source.infolist(), key=lambda item: item.filename):
+                  node = zipfile.ZipInfo(entry.filename, (2026, 12, 1, 0, 0, 0))
+                  node.create_system = 3
+                  node.external_attr = entry.external_attr
+                  node.compress_type = zipfile.ZIP_STORED if entry.is_dir() else zipfile.ZIP_DEFLATED
+                  with source.open(entry) as inp, target.open(node, "w") as out:
+                      shutil.copyfileobj(inp, out, 1 << 20)
+          PY
+            "$JAVA_HOME/bin/javac" --release 17 -cp "$oldcontents/Resources/updater" -d qa qa/ArchiveProbe.java
+            "$JAVA_HOME/bin/java" -cp "qa:$oldcontents/Resources/updater" ArchiveProbe "$native"
+            ditto -x -k "$native" "checked-$arch"
+            actual=("checked-$arch"/*/Eyeotcco.app)
+            codesign --verify --deep --strict "${actual[0]}"
+            diff -qr "$oldcontents/runtime" "${actual[0]}/Contents/runtime" >/dev/null
+            cmp "$contents/Resources/app/Eyeotcco.jar" "${actual[0]}/Contents/Resources/app/Eyeotcco.jar"
+            test -z "$(find "${actual[0]}" -iname '*.dls' -print -quit)"
+          done
+          shasum -a 256 packages/*.zip
+      - name: Render audio without the sound pack using the extracted Intel app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > qa/MacRuntimeSmoke.java <<'JAVA'
+          import com.sun.media.sound.AudioSynthesizer;
+          import java.io.ByteArrayInputStream;
+          import java.nio.ByteBuffer;
+          import java.nio.ByteOrder;
+          import java.nio.file.Path;
+          import java.util.Map;
+          import javax.sound.midi.MidiSystem;
+          import javax.sound.midi.Patch;
+          import javax.sound.midi.Soundbank;
+          import javax.sound.sampled.AudioFileFormat;
+          import javax.sound.sampled.AudioFormat;
+          import javax.sound.sampled.AudioInputStream;
+          import javax.sound.sampled.AudioSystem;
+          import jp.fourthline.mmlTools.core.MMLTickTable;
+          
+          /** Exercise the distributed editor classpath and synth without an audio device. */
+          public final class MacRuntimeSmoke {
+              public static void main(String[] args) throws Exception {
+                  if (args.length == 1 && args[0].equals("--output-device")) {
+                      var format = new AudioFormat(44100, 16, 2, true, false);
+                      try (var line = AudioSystem.getSourceDataLine(format)) {
+                          line.open(format);
+                          line.start();
+                          line.write(new byte[2048], 0, 2048);
+                          System.out.println(line.getLineInfo());
+                      }
+                      return;
+                  }
+                  Class.forName("jp.fourthline.mabiicco.tie.TieLauncher");
+                  Class.forName("jp.fourthline.mabiicco.MabiIcco");
+                  Class.forName("com.formdev.flatlaf.FlatLightLaf");
+                  Class.forName("org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream");
+                  if (!MMLTickTable.getInstance().verify()) throw new AssertionError("Missing editor tick table");
+                  if (args.length == 0) {
+                      render(null, 0, null);
+                      return;
+                  }
+                  if (args.length != 2) throw new IllegalArgumentException("Expected a DLS file and evidence directory");
+                  Soundbank bank = MidiSystem.getSoundbank(Path.of(args[0]).toFile());
+                  if (!"Eopneunbyeol Playback Sound Pack".equals(bank.getName())) throw new AssertionError(bank.getName());
+                  Path evidence = Path.of(args[1]);
+                  for (int program : new int[] {0, 2, 5, 6, 21, 22, 24, 29, 40, 41, 42, 43, 66, 68, 77}) {
+                      String filename = switch (program) {
+                          case 5 -> "flute.wav";
+                          case 21 -> "piano.wav";
+                          default -> "program-" + program + ".wav";
+                      };
+                      render(bank, program, evidence.resolve(filename));
+                  }
+              }
+          
+              private static void render(Soundbank bank, int program, Path output) throws Exception {
+                  var format = new AudioFormat(44100, 16, 2, true, false);
+                  try (var synth = (AudioSynthesizer) MidiSystem.getSynthesizer();
+                       var audio = synth.openStream(format, Map.of("load default soundbank", bank == null))) {
+                      if (bank != null) {
+                          var patch = bank.getInstrument(new Patch(0, program));
+                          if (patch == null || !synth.loadInstrument(patch)) throw new AssertionError("Missing preset " + program);
+                      }
+                      var channel = synth.getChannels()[0];
+                      channel.programChange(0, program);
+                      // The mobile percussion presets use virtual keys 60–63 for their four recorded hits.
+                      channel.noteOn(program == 66 || program == 68 ? 60 : 72, 100);
+                      byte[] pcm = audio.readNBytes(44100 * format.getFrameSize());
+                      var samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+                      int peak = 0;
+                      while (samples.hasRemaining()) peak = Math.max(peak, Math.abs((int) samples.get()));
+                      if (peak <= 256) throw new AssertionError("Silent preset " + program + " (peak " + peak + ")");
+                      if (output != null) {
+                          try (var wav = new AudioInputStream(new ByteArrayInputStream(pcm), format, pcm.length / format.getFrameSize())) {
+                              AudioSystem.write(wav, AudioFileFormat.Type.WAVE, output.toFile());
+                          }
+                      }
+                      System.out.println("Preset " + program + ": peak " + peak);
+                  }
+              }
+          }
+          JAVA
+          cat > qa/smoke.sh <<'SH'
+          set -euo pipefail
+          contents="$1/Contents"; resource="$contents/Resources"; app="$resource/app"
+          cp="$app/Eyeotcco.jar:$app/MabiIcco.jar:$app/lib/commons-compress/*:$app/lib/flatlaf/*"
+          mkdir -p qa/classes
+          "$JAVA_HOME/bin/javac" -encoding UTF-8 --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -cp "$cp" -d qa/classes qa/MacRuntimeSmoke.java
+          "$contents/runtime/bin/java" -version
+          "$contents/runtime/bin/java" "@$resource/java-options" -Djava.awt.headless=true -cp "qa/classes:$cp" MacRuntimeSmoke
+          SH
+          bash qa/smoke.sh checked-x86_64/*/Eyeotcco.app
+      - name: Attach verified packages to the matching draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          for zip in packages/*.zip; do
+            gh api "$api/$DRAFT_ID" | jq -e '.draft and .tag_name=="v1.5.3"' >/dev/null
+            name=${zip##*/}; sha=$(shasum -a 256 "$zip" | awk '{print $1}')
+            gh api --paginate "$api/$DRAFT_ID/assets?per_page=100" --slurp | jq 'add' > assets.json
+            if jq -e --arg n "$name" '.[] | select(.name==$n)' assets.json >/dev/null; then
+              jq -e --arg n "$name" --arg d "sha256:$sha" '.[] | select(.name==$n and .state=="uploaded" and .digest==$d)' assets.json >/dev/null
+            else
+              gh api --method POST -H 'Content-Type: application/zip' --input "$zip" \
+                "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID/assets?name=$name" | \
+                jq -e --arg n "$name" --arg d "sha256:$sha" '.name==$n and .state=="uploaded" and .digest==$d'
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-153-arm-verification
+          path: |
+            packages/*-arm64.zip
+            qa/MacRuntimeSmoke.java
+            qa/smoke.sh
+          if-no-files-found: error
+          retention-days: 5
+  arm-smoke:
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-153-arm-verification
+      - name: Render audio in the Apple Silicon app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          mkdir checked
+          ditto -x -k packages/Eyeotcco-1.5.3-macOS-arm64.zip checked
+          codesign --verify --deep --strict checked/*/Eyeotcco.app
+          bash qa/smoke.sh checked/*/Eyeotcco.app
