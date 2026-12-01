@@ -10,7 +10,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import static jp.fourthline.mabiicco.AppLanguage.text;
 import java.util.MissingResourceException;
 import java.util.ResourceBundle;
 import java.util.function.IntBinaryOperator;
@@ -39,6 +39,7 @@ public final class InstClass {
 	private final InstType type;
 	private final Instrument inst;
 	private final Options options;
+	private final boolean missingPreview;
 
 	private static ResourceBundle instResource = null;
 	static {
@@ -87,8 +88,13 @@ public final class InstClass {
 	}
 
 	public InstClass(String name, int bank, int program, Instrument inst) {
+		this(name, bank, program, inst, false);
+	}
+
+	private InstClass(String name, int bank, int program, Instrument inst, boolean missingPreview) {
 		String[] str = (name != null) ? name.split(",") : new String[] { bank+","+program };
 		this.inst = inst;
+		this.missingPreview = missingPreview;
 
 		if (str.length > 1) {
 			this.type = InstType.getInstType(str[1]);
@@ -108,8 +114,24 @@ public final class InstClass {
 		this.program = (inst != null) ? logicalProgramNum(inst) : program;
 		this.name = (name != null) && (program >= 0) ? toProgramText(this.program) + ": " + str[0] : str[0];
 
-		this.options = new Options(inst);
+		this.options = missingPreview ? new Options(new boolean[Options.OPTION_NUM]) : new Options(inst);
 	}
+
+	/** Keep an existing score's part types and program when its recording is unavailable. */
+	static InstClass missingPreview(int program) {
+		String key = toProgramText(program);
+		var profile = GameInstrumentBoundaries.forProgram(program);
+		String info = profile.hasDefinition() ? profile.displayName() : text("Instrument", "악기", "楽器");
+		if (instResource != null && instResource.containsKey(key) && !"-".equals(instResource.getString(key))) {
+			info = instResource.getString(key);
+		}
+		String[] parts = info.split(",", 2);
+		String label = parts[0] + text(" (no preview recording)", " (미리듣기 녹음 없음)", "（試聴用録音なし）");
+		if (parts.length == 2) label += "," + parts[1];
+		return new InstClass(label, toMidiBank(program), program, null, true);
+	}
+
+	public boolean isMissingPreview() { return missingPreview; }
 
 	private static final class KeyRegion {
 		int from;
@@ -469,9 +491,10 @@ public final class InstClass {
 	/** Identify the pack, not a coincidentally matching PC program number. */
 	private static boolean isMobileSoundBank(Soundbank soundbank) {
 		String name = soundbank.getName();
+		if (CapturedSlurs.supportsBank(name)) return true;
 		if ("Fury Sound Pack - Mabinogi Mobile Instrument Set".equals(name)
 				|| "BINOTE DLS Pack".equals(name)) return true;
-		// The older Harmonic pack has the same name but only PC 10th instruments.
+		// An older bank has the same name but only PC 10th instruments.
 		// Check its distinctive mobile presets before changing the bank namespace.
 		if (name == null || !"Harmonic Muse Pack".equalsIgnoreCase(name.trim())) return false;
 		return hasPreset(soundbank, 5, "Flute") && hasPreset(soundbank, 21, "Piano")
@@ -499,12 +522,11 @@ public final class InstClass {
 		// Fury has silent "Not Used" placeholders at these program numbers.
 		// A fallback label must never turn them into playable mobile instruments.
 		if (expected == null || !expected.equalsIgnoreCase(presetName.trim())) return null;
-		boolean korean = "ko".equals(Locale.getDefault().getLanguage());
 		return switch (program) {
-		case 40 -> korean ? "포크 기타 (모바일),N" : "Folk Guitar (Mobile),N";
-		case 41 -> korean ? "하모니카 (모바일),N" : "Harmonica (Mobile),N";
-		case 42 -> korean ? "고양이 하모니카 (모바일),N" : "Nyanmonica (Mobile),N";
-		case 43 -> korean ? "축음기 (모바일),N" : "Gramophone (Mobile),N";
+		case 40 -> text("Folk Guitar (Mobile),N", "포크 기타 (모바일),N", "フォークギター (モバイル),N");
+		case 41 -> text("Harmonica (Mobile),N", "하모니카 (모바일),N", "ハーモニカ (モバイル),N");
+		case 42 -> text("Nyanmonica (Mobile),N", "고양이 하모니카 (모바일),N", "にゃんハーモニカ (モバイル),N");
+		case 43 -> text("Gramophone (Mobile),N", "축음기 (모바일),N", "蓄音機 (モバイル),N");
 		default -> null;
 		};
 	}

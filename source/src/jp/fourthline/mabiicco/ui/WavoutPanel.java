@@ -4,6 +4,8 @@
 
 package jp.fourthline.mabiicco.ui;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import static jp.fourthline.mabiicco.AppResource.appText;
 
 import java.awt.BorderLayout;
@@ -62,8 +64,8 @@ public final class WavoutPanel extends JPanel {
 		updateProgress(0);
 		progress.setStringPainted(true);
 
-		p1.add(new JLabel("File: "+file.getName()));
-		p1.add(new JLabel("Size: "+df.format((double)totalBytes/1024.0/1024.0)+"MB"));
+		p1.add(new JLabel(text("File: ", "파일: ", "ファイル: ") + file.getName()));
+		p1.add(new JLabel(text("Size: ", "크기: ", "サイズ: ") + df.format((double)totalBytes/1024.0/1024.0)+"MB"));
 		p1.add(progress);
 
 		startButton.addActionListener(t -> startWavout());
@@ -96,7 +98,7 @@ public final class WavoutPanel extends JPanel {
 			dls.startWavout(mmlManager.getMMLScore(), file, this::stopWavout, (int)totalBytes);
 		} catch (IOException e) {
 			dls.stopWavout();
-			JOptionPane.showMessageDialog(parentFrame, e.getLocalizedMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);
+			JOptionPane.showMessageDialog(parentFrame, e.getLocalizedMessage(), text("Error", "오류", "エラー"), JOptionPane.ERROR_MESSAGE);
 			return;
 		}
 		timer = new Timer(100, t -> {

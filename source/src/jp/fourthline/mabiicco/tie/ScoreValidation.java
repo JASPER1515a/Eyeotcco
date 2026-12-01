@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco.tie;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
@@ -56,7 +58,7 @@ public final class ScoreValidation {
     private static Result validateScore(MMLScore score, boolean mobile, boolean allowNopt) {
         List<Issue> issues = new ArrayList<>();
         if (score == null) return new Result(List.of(issue(Severity.ERROR, "NO_SCORE", UNKNOWN, null,
-                "검사할 악보가 없습니다.")), 0, 0);
+                text("There is no score to validate.", "검사할 악보가 없습니다.", "検証する楽譜がありません。"))), 0, 0);
         int tracks = score.getTrackCount(), parts = 0;
         var table = MMLTickTable.getInstance();
         Switch previous = table.getTableInvSwitch();
@@ -66,7 +68,7 @@ public final class ScoreValidation {
                 MMLTrack source = score.getTrack(trackIndex);
                 if (source == null) {
                     issues.add(issue(Severity.ERROR, "INVALID_TRACK", new Location(trackIndex, -1), null,
-                            "트랙 정보를 읽을 수 없습니다."));
+                            text("Cannot read track information.", "트랙 정보를 읽을 수 없습니다.", "トラック情報を読み込めません。")));
                     continue;
                 }
                 parts += source.getMMLEventList().size();
@@ -81,11 +83,11 @@ public final class ScoreValidation {
                     try { isolated.generateAll(); }
                     catch (MMLExceptionList failure) {
                         addEntries(failure, copy.getMMLEventList(), copyLocations(trackIndex, copy),
-                                "MML_GENERATION", "MML 생성 오류", issues);
+                                "MML_GENERATION", text("MML generation error", "MML 생성 오류", "MML 生成エラー"), issues);
                     } catch (MMLVerifyException failure) { locateNativeVerify(copy, trackIndex, issues); }
                 } catch (RuntimeException failure) {
                     issues.add(issue(Severity.ERROR, "VALIDATION_FAILED", new Location(trackIndex, -1), null,
-                            "이 트랙의 검사를 완료하지 못했습니다: " + concise(failure)));
+                            text("Could not finish validating this track: ", "이 트랙의 검사를 완료하지 못했습니다: ", "このトラックの検証を完了できませんでした：") + concise(failure)));
                 }
             }
             if (mobile) checkAllMobile(score, allowNopt, issues);
@@ -98,7 +100,7 @@ public final class ScoreValidation {
         List<MMLEventList> copies = new ArrayList<>();
         Map<List<MMLTempoEvent>, List<MMLTempoEvent>> tempos = new IdentityHashMap<>();
         for (MMLEventList part : source) {
-            if (part == null) throw new IllegalArgumentException("파트 정보가 없습니다.");
+            if (part == null) throw new IllegalArgumentException(text("Missing part information.", "파트 정보가 없습니다.", "パート情報がありません。"));
             List<MMLTempoEvent> tempoCopy = tempos.computeIfAbsent(part.getGlobalTempoList(), original -> {
                 List<MMLTempoEvent> list = new ArrayList<>();
                 for (MMLTempoEvent tempo : original) list.add(tempo.clone());
@@ -137,27 +139,39 @@ public final class ScoreValidation {
 
     private static void checkStructure(MMLEventList part, Location location,
             GameInstrumentBoundaries.Profile profile, List<Issue> issues) {
-        if (part == null) throw new IllegalArgumentException("파트 정보가 없습니다.");
+        if (part == null) throw new IllegalArgumentException(text("Missing part information.", "파트 정보가 없습니다.", "パート情報がありません。"));
         List<MMLNoteEvent> notes = part.getMMLNoteEventList();
         for (int index = 0; index < notes.size(); index++) {
             MMLNoteEvent note = notes.get(index);
-            if (note == null) throw new IllegalArgumentException("음표 정보가 없습니다.");
+            if (note == null) throw new IllegalArgumentException(text("Missing note information.", "음표 정보가 없습니다.", "音符情報がありません。"));
             if (note.getTick() <= 0)
-                issues.add(issue(Severity.ERROR, "NOTE_DURATION", location, note, "음표 길이가 0 이하입니다. 길이를 다시 지정하세요."));
+                issues.add(issue(Severity.ERROR, "NOTE_DURATION", location, note, text(
+                        "The note length must be greater than zero. Set its length again.",
+                        "음표 길이가 0 이하입니다. 길이를 다시 지정하세요.",
+                        "音符の長さが0以下です。長さを設定し直してください。")));
             if (note.getNote() < -1 || note.getNote() >= 108)
-                issues.add(issue(Severity.ERROR, "NOTE_PITCH", location, note, "MML로 표현할 수 없는 음높이입니다."));
+                issues.add(issue(Severity.ERROR, "NOTE_PITCH", location, note, text(
+                        "This pitch cannot be represented in MML.",
+                        "MML로 표현할 수 없는 음높이입니다.",
+                        "MML で表現できない音高です。")));
             if (index > 0) {
                 MMLNoteEvent before = notes.get(index - 1);
                 if (note.getTickOffset() < before.getEndTick())
                     issues.add(issue(Severity.ERROR, "NOTE_OVERLAP", location, note,
-                            "같은 파트의 앞 음표와 겹칩니다. 겹침을 정리하거나 다른 파트로 옮기세요."));
+                            text(
+                                    "This note overlaps the previous note in the same part. Adjust the overlap or move the note to another part.",
+                                    "같은 파트의 앞 음표와 겹칩니다. 겹침을 정리하거나 다른 파트로 옮기세요.",
+                                    "同じパートの直前の音符と重なっています。重なりを修正するか、別のパートへ移動してください。")));
             }
             for (int offset : note.getPreservedTieOffsets()) {
                 // Feasible duration repair inside a legal note is already supported. Only
                 // structurally impossible offsets are errors, not unrepresentable fragments.
                 if (offset <= 0 || offset >= note.getTick()) {
                     issues.add(issue(Severity.ERROR, "TIE_OFFSET", location, note,
-                            "음표 내부의 & 위치가 음표 길이 밖에 있습니다. 이음줄을 해제하고 다시 연결하세요."));
+                            text(
+                                    "An internal & falls outside the note. Remove the connection and reconnect the notes.",
+                                    "음표 내부의 & 위치가 음표 길이 밖에 있습니다. 이음줄을 해제하고 다시 연결하세요.",
+                                    "音符内の & が音符の範囲外にあります。接続を解除してつなぎ直してください。")));
                     break;
                 }
             }
@@ -165,11 +179,19 @@ public final class ScoreValidation {
             MMLNoteEvent next = index + 1 < notes.size() ? notes.get(index + 1) : null;
             if (next == null || note.getEndTick() != next.getTickOffset() || !note.isTieTargetCompatible(next)) {
                 issues.add(issue(Severity.ERROR, "TIE_BROKEN", location, note,
-                        next == null ? "&로 이어질 다음 음표가 없습니다. 이음줄을 해제하거나 다음 음표를 연결하세요."
-                                : "&의 양쪽 음표가 맞닿지 않거나 연결 대상이 바뀌었습니다. 이음줄을 해제하고 다시 연결하세요."));
+                        next == null ? text(
+                                "There is no following note for this &. Remove the slur or connect a following note.",
+                                "&로 이어질 다음 음표가 없습니다. 이음줄을 해제하거나 다음 음표를 연결하세요.",
+                                "この & でつなぐ次の音符がありません。スラーを解除するか、次の音符をつないでください。")
+                                : text(
+                                        "The two notes around & do not touch, or the target changed. Remove the slur and reconnect them.",
+                                        "&의 양쪽 음표가 맞닿지 않거나 연결 대상이 바뀌었습니다. 이음줄을 해제하고 다시 연결하세요.",
+                                        "& の両端の音符が接していないか、接続先が変わりました。スラーを解除してつなぎ直してください。")));
             } else if (profile != null && profile.crosses(note.getNote(), next.getNote())) {
                 issues.add(issue(Severity.WARNING, "TIE_TIMBRE_BOUNDARY", location, note,
-                        profile.displayName() + "의 보고서상 음색 경계를 넘는 이음줄입니다. 내보내기 오류는 아니며 게임에서 소리를 확인하세요."));
+                        text("This slur crosses a timbre boundary for %s. You can export it. Check its sound in the game.",
+                            "%s의 음색 경계를 넘는 이음줄입니다. 내보낼 수 있습니다. 게임에서 소리를 확인하세요.",
+                            "%s の音色境界をまたぐスラーです。書き出しは可能です。ゲーム内で響きを確認してください。").formatted(profile.displayName())));
             }
         }
     }
@@ -190,11 +212,17 @@ public final class ScoreValidation {
             if (!expected.equals(actual)) {
                 MMLNoteEvent differing = firstDifference(expected.getMMLNoteEventList(), actual.getMMLNoteEventList(), true);
                 issues.add(issue(Severity.ERROR, "VERIFY", new Location(track, p), differing,
-                        "Verify error: MML로 바꾼 뒤 다시 읽은 음표·길이·이음줄이 원본과 다릅니다. 이 위치와 앞 음표의 겹침·길이를 확인하세요."));
+                        text(
+                                "Verification failed: the notes, lengths or slurs changed after converting to MML and reading it back. Check this note and the previous one for overlap and length.",
+                                "Verify error: MML로 바꾼 뒤 다시 읽은 음표·길이·이음줄이 원본과 다릅니다. 이 위치와 앞 음표의 겹침·길이를 확인하세요.",
+                                "検証エラー：MML を再読み込みすると、音符・音価・スラーが元の楽譜と一致しません。この音符と直前の音符の重なりや長さを確認してください。")));
             }
         }
         if (beforeCount == issues.size()) issues.add(issue(Severity.ERROR, "VERIFY", new Location(track, -1), null,
-                "Verify error: 이 트랙의 MML 재검증에 실패했습니다. 정확한 음표 위치를 특정하지 못했습니다."));
+                text(
+                        "Verification failed for this track’s MML. The exact note could not be identified.",
+                        "Verify error: 이 트랙의 MML 재검증에 실패했습니다. 정확한 음표 위치를 특정하지 못했습니다.",
+                        "このトラックの MML 再検証に失敗しました。該当する音符を特定できませんでした。")));
     }
 
     /** Selected instrument parts, together, with exactly the mobile converter and option. */
@@ -223,19 +251,22 @@ public final class ScoreValidation {
             String text;
             try { text = converter.convertMML(copies); }
             catch (MMLExceptionList failure) {
-                addEntries(failure, copies, locations, "MOBILE_MML", "모바일 내보내기 오류", issues);
+                addEntries(failure, copies, locations, "MOBILE_MML", text("Mobile export error", "모바일 내보내기 오류", "モバイル用書き出しエラー"), issues);
                 return new ExportResult(null, ordered(issues));
             }
             if (text == null) {
                 Issue detail = locateMobileVerify(selectedParts, locations, allowNopt);
                 issues.add(detail == null ? issue(Severity.ERROR, "MOBILE_VERIFY", UNKNOWN, null,
-                        "모바일 Verify error: 선택한 파트를 변환한 결과가 원본과 다릅니다. 정확한 위치를 특정하지 못했습니다.") : detail);
+                        text(
+                                "Mobile verification failed: the converted parts differ from the original. The exact position could not be identified.",
+                                "모바일 Verify error: 선택한 파트를 변환한 결과가 원본과 다릅니다. 정확한 위치를 특정하지 못했습니다.",
+                                "モバイル用の検証エラー：選択したパートを変換した結果が元の楽譜と異なります。位置を特定できませんでした。")) : detail);
             } else { checkExportedTies(selectedParts, locations, text, issues); }
             boolean errors = issues.stream().anyMatch(i -> i.severity() == Severity.ERROR);
             return new ExportResult(errors ? null : text, ordered(issues));
         } catch (RuntimeException failure) {
             issues.add(issue(Severity.ERROR, "MOBILE_CHECK_FAILED", UNKNOWN, null,
-                    "모바일 내보내기 검사를 완료하지 못했습니다: " + concise(failure)));
+                    text("Could not finish validating mobile export: ", "모바일 내보내기 검사를 완료하지 못했습니다: ", "モバイル用書き出しの検証を完了できませんでした：") + concise(failure)));
             return new ExportResult(null, ordered(issues));
         }
     }
@@ -268,7 +299,10 @@ public final class ScoreValidation {
             Location location = index >= 0 ? locations.get(index) : UNKNOWN;
             issues.add(issue(Severity.ERROR, code, location, entry.getNote(),
                     title + ": " + entry.getException().getLocalizedMessage()
-                    + " · 음표 또는 앞 쉼표의 길이와 템포 위치를 확인하세요."));
+                    + text(
+                            " · Check the length of this note or the preceding rest, and the position of tempo changes.",
+                            " · 음표 또는 앞 쉼표의 길이와 템포 위치를 확인하세요.",
+                            " · 音符または直前の休符の長さとテンポ変更の位置を確認してください。")));
         }
     }
 
@@ -289,7 +323,10 @@ public final class ScoreValidation {
                 var actual = audible(new MMLEventList(output));
                 MMLNoteEvent mismatch = firstDifference(expected, actual, false);
                 if (mismatch != null) return issue(Severity.ERROR, "MOBILE_VERIFY", locations.get(i), mismatch,
-                        "모바일 Verify error: 변환 전후의 음높이·길이·시작 위치가 다릅니다. 이 음표와 앞 음표의 겹침·길이를 확인하세요.");
+                        text(
+                                "Mobile verification failed: pitch, length or start position changed during conversion. Check this note and the previous one for overlap and length.",
+                                "모바일 Verify error: 변환 전후의 음높이·길이·시작 위치가 다릅니다. 이 음표와 앞 음표의 겹침·길이를 확인하세요.",
+                                "モバイル用の検証エラー：変換前後で音高・長さ・開始位置が異なります。この音符と直前の音符の重なりや長さを確認してください。"));
             }
         } catch (MMLExceptionList | RuntimeException failure) {
             // Do not promote a diagnostic-only conversion problem to a guessed location.
@@ -316,7 +353,10 @@ public final class ScoreValidation {
                 MMLNoteEvent before = expected.get(n), after = expected.get(n + 1);
                 if (before.isTieToNext() && before.getEndTick() == after.getTickOffset() && !actual.get(n).isTieToNext())
                     issues.add(issue(Severity.ERROR, "MOBILE_TIE_LOST", locations.get(index), before,
-                            "모바일 변환 결과에서 이음줄이 유지되지 않았습니다. 이 연결을 확인한 뒤 다시 내보내세요."));
+                            text(
+                                    "The slur was lost during mobile conversion. Check this connection and export again.",
+                                    "모바일 변환 결과에서 이음줄이 유지되지 않았습니다. 이 연결을 확인한 뒤 다시 내보내세요.",
+                                    "モバイル用に変換するとスラーが失われます。この接続を確認してからもう一度書き出してください。")));
             }
         }
     }

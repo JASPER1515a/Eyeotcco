@@ -46,8 +46,8 @@ public final class MMLInputPanel extends JPanel {
 	private JRadioButton overrideButton;
 	private JRadioButton newTrackButton;
 	private final JPanel buttonPanel = new JPanel();
-	private final JButton okButton = new JButton("OK" /*AppResource.appText("mml.input.okButton")*/);
-	private final JButton cancelButton = new JButton("Cancel" /*AppResource.appText("mml.input.cancelButton")*/);
+	private final JButton okButton = new JButton(AppResource.appText("mml.input.okButton"));
+	private final JButton cancelButton = new JButton(AppResource.appText("mml.input.cancelButton"));
 	private final JLabel mmlInfo = new JLabel();
 	private final JCheckBox excludeSongCheckBox = new JCheckBox(AppResource.appText("instrument.excludeSongPart"));
 

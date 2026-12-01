@@ -1,4 +1,4 @@
-"""Build the per-user Korean MSI from the verified Eyeotcco payload (Windows Python 3.12)."""
+"""Build the multilingual per-user MSI from the verified Eyeotcco payload (Windows Python 3.12)."""
 import argparse
 import ctypes
 import hashlib
@@ -20,7 +20,63 @@ import msilib.sequence as sequences
 UPGRADE = "{38CF098F-1B91-48FD-B01D-3CD7303DF87F}"
 PRODUCT_VERSION = (Path(__file__).resolve().parents[1] / "VERSION").read_text(encoding="ascii").strip()
 PROGID = "Eyeotcco.MMI"
-PRODUCT = "이엇꼬 Beta " + PRODUCT_VERSION
+PRODUCT = "Eyeotcco Beta " + PRODUCT_VERSION
+
+# Use the user's language for the custom dialogs, including maintenance and
+# repair. English is the default for any other Windows language.
+UI_TEXT = {
+    "WelcomeTitle": ("Install Eyeotcco", "이엇꼬를 설치합니다", "Eyeotcco をインストール"),
+    "WelcomeBody": (
+        "Eyeotcco is an unofficial derivative of MabiIcco by fourthline. For questions and bug reports about Eyeotcco, contact its maintainer on GitHub.",
+        "이 프로그램은 fourthline이 제작한 MabiIcco를 기반으로 한 비공식 파생 버전입니다. 파생 버전에 관한 문의 및 버그 신고는 없는별 GitHub로 보내 주세요.",
+        "Eyeotcco は fourthline 氏の MabiIcco をもとにした非公式の派生版です。お問い合わせや不具合の報告は Eyeotcco の GitHub へお願いします。"),
+    "MaintainTitle": ("Manage Eyeotcco", "이엇꼬 설치 관리", "Eyeotcco のメンテナンス"),
+    "MaintainBody": ("Repair the installation or remove Eyeotcco from this account.",
+                     "설치 파일을 복구하거나 이 계정에서 이엇꼬를 제거할 수 있습니다.",
+                     "インストールしたファイルを修復するか、このアカウントから Eyeotcco をアンインストールできます。"),
+    "DoneTitle": ("Installation complete", "설치를 마쳤습니다", "インストールが完了しました"),
+    "DoneBody": ("To open scores in Eyeotcco, open Default apps, search for .mmi and select Eyeotcco.",
+                 "아래 버튼을 누른 뒤 기본 앱 화면에서 .mmi를 검색하고 이엇꼬를 선택하세요.",
+                 "下のボタンから既定のアプリを開き、.mmi を検索して Eyeotcco を選んでください。"),
+    "FailedTitle": ("Installation failed", "설치를 마치지 못했습니다", "インストールできませんでした"),
+    "FailedBody": ("Check the Windows Installer error message and try again.",
+                   "Windows Installer 오류 메시지를 확인한 뒤 다시 시도해 주세요.",
+                   "Windows Installer のエラーを確認し、もう一度お試しください。"),
+    "AbortedTitle": ("Installation canceled", "설치를 취소했습니다", "インストールをキャンセルしました"),
+    "AbortedBody": ("Close this window to exit Setup.", "창을 닫아 설치를 종료하세요.",
+                    "このウィンドウを閉じてください。"),
+    "Install": ("Install", "설치", "インストール"),
+    "Cancel": ("Cancel", "취소", "キャンセル"),
+    "Repair": ("Repair", "복구", "修復"),
+    "Remove": ("Remove", "제거", "削除"),
+    "Close": ("Close", "닫기", "閉じる"),
+    "Settings": ("Open Default apps", "기본 앱 설정 열기", "既定のアプリを開く"),
+    "Removed": ("Eyeotcco has been removed", "이엇꼬를 제거했습니다", "Eyeotcco をアンインストールしました"),
+    "Progress": ("Setup in progress", "설치 작업을 진행하고 있습니다", "セットアップ中です"),
+    "Newer": ("A newer version of Eyeotcco is already installed.", "더 최신 버전의 이엇꼬가 설치되어 있습니다.",
+              "このパソコンには新しいバージョンの Eyeotcco がインストールされています。"),
+    "PerUser": ("Install Eyeotcco for the current account.", "이엇꼬는 현재 사용자 계정에 설치합니다.",
+                "Eyeotcco は現在のアカウントにインストールしてください。"),
+    "AppDescription": ("Mabinogi Mobile MMI score editor", "마비노기 모바일 MMI 악보 편집기", "マビノギモバイル用 MMI 楽譜エディター"),
+    "ScoreFile": ("Eyeotcco MMI score", "이엇꼬 MMI 악보", "Eyeotcco MMI 楽譜"),
+}
+
+
+def localize_ui(add):
+    # Type 51 actions set MSI properties without launching an external process.
+    # The execute sequence can also run independently for a silent installation.
+    for index, (key, (english, korean, japanese)) in enumerate(UI_TEXT.items()):
+        prop = "Ui" + key
+        add("Property", [(prop, english)])
+        for lang, value, condition in [
+            ("Ko", korean, "UserLanguageID = 1042 OR UserLanguageID = 2066"),
+            ("Ja", japanese, "UserLanguageID = 1041"),
+        ]:
+            action = "Set" + lang + key
+            add("CustomAction", [(action, 51, prop, value)])
+            seq = 10 + index * 2 + (lang == "Ja")
+            for table in ("InstallUISequence", "InstallExecuteSequence"):
+                add(table, [(action, condition, seq)])
 
 
 def guid(name):
@@ -63,36 +119,31 @@ def version_info(path):
 
 
 def author_ui(add):
-    add("TextStyle", [("BodyFont", "Malgun Gothic", 9, None, 0),
-                      ("TitleFont", "Malgun Gothic", 14, None, 1)])
+    add("TextStyle", [("BodyFont", "MS Shell Dlg", 9, None, 0),
+                      ("TitleFont", "MS Shell Dlg", 14, None, 1)])
     specs = [
-        ("Welcome", "이엇꼬를 설치합니다", "이 프로그램은 fourthline이 제작한 MabiIcco를 기반으로 한 비공식 파생 버전입니다.\r\n파생 버전에 관한 문의 및 버그 신고는 없는별(깃허브 홈페이지)로 보내 주세요.",
-         [("Install", "설치", "Return"), ("Cancel", "취소", "Exit")]),
-        ("Maintain", "이엇꼬 설치 관리", "설치 파일을 복구하거나 이 계정에서 이엇꼬를 제거할 수 있습니다.",
-         [("Repair", "복구", "Return"), ("Remove", "제거", "Return"), ("Cancel", "취소", "Exit")]),
-        ("Done", "설치를 마쳤습니다", "아래 버튼을 누른 뒤 기본 앱 화면에서 .mmi를 검색하고 이엇꼬를 선택하세요.",
-         [("Close", "닫기", "Return")]),
-        ("Failed", "설치를 마치지 못했습니다", "Windows Installer 오류 메시지를 확인한 뒤 다시 시도해 주세요.",
-         [("Close", "닫기", "Return")]),
-        ("Aborted", "설치를 취소했습니다", "창을 닫아 설치를 종료하세요.",
-         [("Close", "닫기", "Return")]),
+        ("Welcome", [("Install", "Return"), ("Cancel", "Exit")]),
+        ("Maintain", [("Repair", "Return"), ("Remove", "Return"), ("Cancel", "Exit")]),
+        ("Done", [("Close", "Return")]),
+        ("Failed", [("Close", "Return")]),
+        ("Aborted", [("Close", "Return")]),
     ]
-    for name, heading, body, buttons in specs:
+    for name, buttons in specs:
         first = buttons[0][0]
         cancel = buttons[-1][0]
         add("Dialog", [(name, 50, 50, 340, 150, 3, PRODUCT, first, first, cancel)])
         add("Control", [
-            (name, "Heading", "Text", 15, 14, 310, 23, 3, None, "{\\TitleFont}"+heading, None, None),
-            (name, "Body", "Text", 16, 46, 307, 40, 3, None, body, None, None),
+            (name, "Heading", "Text", 15, 14, 310, 23, 3, None, "{\\TitleFont}" + f"[Ui{name}Title]", None, None),
+            (name, "Body", "Text", 16, 46, 307, 40, 3, None, f"[Ui{name}Body]", None, None),
             (name, "Rule", "Line", 0, 111, 340, 1, 1, None, None, None, None)])
-        for i, (key, label, end) in enumerate(buttons):
+        for i, (key, end) in enumerate(buttons):
             next_key = buttons[(i+1) % len(buttons)][0]
             if name == "Done":
                 next_key = "Settings"
             elif len(buttons) == 1:
                 next_key = None
             add("Control", [(name, key, "PushButton", 325-60*(len(buttons)-i), 121, 55, 18,
-                             3, None, label, next_key, None)])
+                             3, None, f"[Ui{key}]", next_key, None)])
             if key == "Repair":
                 add("ControlEvent", [(name, key, "[REINSTALLMODE]", "omus", "1", 1),
                                      (name, key, "Reinstall", "ALL", "1", 2)])
@@ -102,16 +153,16 @@ def author_ui(add):
             add("ControlEvent", [(name, key, "EndDialog", end, "1", 3)])
         if name == "Done":
             add("Control", [(name, "Settings", "PushButton", 16, 80, 125, 21, 3, None,
-                 "기본 앱 설정 열기",
+                 "[UiSettings]",
                  "Close", None)])
             add("ControlEvent",[(name,"Settings","DoAction","OpenDefaultApps","1",1)])
             add("Control",[(name,"Removed","Text",15,14,310,24,2,None,
-                            "{\\TitleFont}이엇꼬를 제거했습니다",None,None)])
+                            "{\\TitleFont}[UiRemoved]",None,None)])
             add("ControlCondition",[(name,c,"Hide",'REMOVE~="ALL"') for c in ("Heading","Body","Settings")])
             add("ControlCondition",[(name,"Removed","Show",'REMOVE~="ALL"')])
     add("Dialog", [("Progress",50,50,340,105,1,PRODUCT,"Title",None,None)])
     add("Control", [
-        ("Progress","Title","Text",16,15,306,23,3,None,"{\\TitleFont}설치 작업을 진행하고 있습니다",None,None),
+        ("Progress","Title","Text",16,15,306,23,3,None,"{\\TitleFont}[UiProgress]",None,None),
         ("Progress","Bar","ProgressBar",16,56,306,12,65537,None,None,None,None)])
     add("EventMapping",[("Progress","Bar","SetProgress","Progress")])
 
@@ -124,7 +175,8 @@ def build(src, output):
         db = m.init_database(str(tmp/"setup.msi"), schema, "Eyeotcco Beta " + PRODUCT_VERSION, guid("product/"+PRODUCT_VERSION),
                              PRODUCT_VERSION, "Eyeotcco")
         cp = tmp/"_ForceCodepage.idt"
-        cp.write_bytes(b"\r\n\r\n949\t_ForceCodepage\r\n")
+        # Both hangul filenames and Japanese dialog strings must round-trip.
+        cp.write_bytes(b"\r\n\r\n65001\t_ForceCodepage\r\n")
         del db
         api = ctypes.windll.msi
         handle = ctypes.c_uint()
@@ -140,14 +192,14 @@ def build(src, output):
         db = m.OpenDatabase(str(tmp/"setup.msi"), m.MSIDBOPEN_TRANSACT)
         def add(tbl, rows):
             m.add_data(db, tbl, rows)
-        for key, value in [("ProductLanguage","1042"), ("ProductName",PRODUCT)]:
+        for key, value in [("ProductLanguage","0"), ("ProductName",PRODUCT)]:
             view = db.OpenView(f"UPDATE `Property` SET `Value`=? WHERE `Property`='{key}'")
             rec = m.CreateRecord(1)
             rec.SetString(1, value)
             view.Execute(rec)
             view.Close()
         si = db.GetSummaryInformation(20)
-        for k,v in [(m.PID_CODEPAGE,949),(m.PID_TEMPLATE,"x64;1042"),(m.PID_SUBJECT,"Eyeotcco Beta " + PRODUCT_VERSION),
+        for k,v in [(m.PID_CODEPAGE,1252),(m.PID_TEMPLATE,"x64;0"),(m.PID_SUBJECT,"Eyeotcco Beta " + PRODUCT_VERSION),
                     (m.PID_PAGECOUNT,500),(m.PID_WORDCOUNT,10),(m.PID_APPNAME,"Eyeotcco MSI Packaging")]:
             si.SetProperty(k,v)
         si.Persist()
@@ -156,8 +208,8 @@ def build(src, output):
                         ("SecureCustomProperties","OLDERPRODUCT;NEWERPRODUCT"),("INSTALLLEVEL","1")])
         add("Upgrade", [(UPGRADE,None,PRODUCT_VERSION,None,0,None,"OLDERPRODUCT"),
                         (UPGRADE,PRODUCT_VERSION,None,None,2,None,"NEWERPRODUCT")])
-        add("LaunchCondition", [('Installed OR NOT NEWERPRODUCT',"더 최신 버전의 이엇꼬가 설치되어 있습니다."),
-                                ('NOT ALLUSERS',"이엇꼬는 현재 사용자 계정에 설치합니다.")])
+        add("LaunchCondition", [('Installed OR NOT NEWERPRODUCT',"[UiNewer]"),
+                                ('NOT ALLUSERS',"[UiPerUser]")])
         add("Directory",[("TARGETDIR",None,"SourceDir"),("LocalAppDataFolder","TARGETDIR","."),
                          ("ProgramsDir","LocalAppDataFolder","Programs"),("INSTALLDIR","ProgramsDir","Eyeotcco"),
                          ("ProgramMenuFolder","TARGETDIR","."),("WindowsFolder","TARGETDIR",".")])
@@ -166,7 +218,7 @@ def build(src, output):
         for i,path in enumerate(dirs,1):
             dir_ids[path]=file_id("D",path.as_posix())
             add("Directory",[(dir_ids[path],dir_ids[path.parent],filename_pair(path.name,i))])
-        add("Feature",[("Editor",None,"이엇꼬","MMI 악보 편집기",None,1,"INSTALLDIR",0)])
+        add("Feature",[("Editor",None,"Eyeotcco","MMI Editor",None,1,"INSTALLDIR",0)])
         def component(cid, directory, ident):
             reg_id = "K"+cid
             add("Component",[(cid,guid(ident),directory,260,None,reg_id)])
@@ -196,19 +248,19 @@ def build(src, output):
         app = r"Software\Classes\Applications\Eyeotcco.exe"
         pid = "Software\\Classes\\" + PROGID
         assoc_rows = [
-            (cap,"ApplicationName","이엇꼬"),(cap,"ApplicationDescription","마비노기 모바일 MMI 악보 편집기"),
+            (cap,"ApplicationName","Eyeotcco"),(cap,"ApplicationDescription","[UiAppDescription]"),
             (cap,"ApplicationIcon",icon+",0"),(cap+r"\FileAssociations",".mmi",PROGID),
             (r"Software\RegisteredApplications","Eyeotcco",cap),
-            (pid,None,"이엇꼬 MMI 악보"),(pid+r"\DefaultIcon",None,icon+",0"),
+            (pid,None,"[UiScoreFile]"),(pid+r"\DefaultIcon",None,icon+",0"),
             (pid+r"\shell",None,"open"),(pid+r"\shell\open\command",None,command),
-            (app,"FriendlyAppName","이엇꼬"),(app+r"\SupportedTypes",".mmi",""),
+            (app,"FriendlyAppName","Eyeotcco"),(app+r"\SupportedTypes",".mmi",""),
             (app+r"\shell\open\command",None,command),
             (r"Software\Classes\.mmi\OpenWithProgids",PROGID,"")]
         for i,(key,name,value) in enumerate(assoc_rows):
             add("Registry",[(f"Assoc{i}",1,key,name,value,"Integration")])
         add("Icon",[("EyeotccoIcon.exe",m.Binary(str(src/"app/Eyeotcco.ico")))])
-        add("Shortcut",[("StartMenu","ProgramMenuFolder","Eyeotcco|이엇꼬","Integration",exe,None,
-                         "MMI 악보 편집기",None,"EyeotccoIcon.exe",0,1,"INSTALLDIR")])
+        add("Shortcut",[("StartMenu","ProgramMenuFolder","Eyeotcco","Integration",exe,None,
+                         "MMI Editor",None,"EyeotccoIcon.exe",0,1,"INSTALLDIR")])
         # All user-authored files and settings are outside the MSI file table.
         for directory in dir_ids.values():
             add("RemoveFile",[("Rm"+directory,"Integration",None,directory,2)])
@@ -220,9 +272,17 @@ def build(src, output):
                  "PublishProduct","InstallFinalize")
         ex.update(LaunchConditions=(None,300),RemoveExistingProducts=("OLDERPRODUCT",1510))
         add("InstallExecuteSequence",[(a,*ex[a]) for a in names])
+        # The old MSI owns its bundled DLS and will remove it even when the old
+        # updater started this installation. Run from the new MSI's Binary table
+        # before that uninstall, for both interactive and silent upgrades.
+        add("Binary", [("SoundpackMigration", m.Binary(str(files["Eyeotcco.Update.exe"])))])
+        add("CustomAction", [("PreserveSoundpack", 2, "SoundpackMigration",
+                             r'--preserve-soundpack "[INSTALLDIR]soundpack\Eopneunbyeol.dls" "[LocalAppDataFolder]Eyeotcco\SoundPacks\Eopneunbyeol\Eopneunbyeol.dls"')])
+        add("InstallExecuteSequence", [("PreserveSoundpack", "OLDERPRODUCT AND NOT Installed", 1499)])
         add("AdminExecuteSequence",sequences.AdminExecuteSequence)
         add("AdminUISequence",[row for row in sequences.AdminUISequence if row[2]>0])
         add("CustomAction",[("OpenDefaultApps",18,ids["Eyeotcco.Update.exe"],"--default-apps")])
+        localize_ui(add)
         author_ui(add)
         add("InstallUISequence",[
             ("FindRelatedProducts",None,200),("LaunchConditions",None,300),("CostInitialize",None,800),

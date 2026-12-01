@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco.tie;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
@@ -71,7 +73,7 @@ public final class ScorebookExportDialog extends JDialog {
     private final ExportPanel panel;
 
     private ScorebookExportDialog(Frame owner, MMLScore score, MMLSeqView view) {
-        super(owner, "악보집 분할 · 악보 자르기 · Eyeotcco", true);
+        super(owner, text("Split Scorebook · Cut Score · Eyeotcco", "악보집 분할 · 악보 자르기 · Eyeotcco", "楽譜集の分割・楽譜のカット・Eyeotcco"), true);
         panel = new ExportPanel(score, this::dispose, view == null ? null : new SourceNavigator() {
             @Override public MMLScore currentScore() { return view.getMMLScore(); }
             @Override public boolean focus(ScoreValidation.Issue issue) { return view.focusValidationIssue(issue); }
@@ -138,8 +140,10 @@ public final class ScorebookExportDialog extends JDialog {
         if (score == null) return;
         var sequencer = MabiDLS.getInstance().getSequencer();
         if (sequencer != null && sequencer.isRunning()) {
-            JOptionPane.showMessageDialog(owner, "재생을 멈춘 뒤 악보집 분할을 실행해 주세요.",
-                    "악보집 분할", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(owner, text("Stop playback before opening the scorebook splitter.",
+                    "재생을 멈춘 뒤 악보집 분할을 실행해 주세요.",
+                    "再生を停止してから楽譜集の分割を開いてください。"),
+                    text("Split Scorebook", "악보집 분할", "楽譜集の分割"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         if (activeDialog != null) { activeDialog.toFront(); return; }
@@ -155,8 +159,8 @@ public final class ScorebookExportDialog extends JDialog {
             activeDialog.setVisible(true);
         }
         catch (RuntimeException failure) {
-            JOptionPane.showMessageDialog(owner, "악보집 준비 화면을 열지 못했습니다.\n" + concise(failure),
-                    "악보집 분할", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(owner, text("Could not open the scorebook setup screen.\n", "악보집 준비 화면을 열지 못했습니다.\n", "楽譜集の準備画面を開けませんでした。\n") + concise(failure),
+                    text("Split Scorebook", "악보집 분할", "楽譜集の分割"), JOptionPane.ERROR_MESSAGE);
         } finally { activeDialog = null; }
     }
 
@@ -177,26 +181,26 @@ public final class ScorebookExportDialog extends JDialog {
                 copy.addTimeSignature(new TimeSignature(copy, signature.getTickOffset(),
                         signature.getNumTime(), whole / signature.getBaseTick()));
             }
-        } catch (MMLException failure) { throw new IllegalArgumentException("박자표를 복사하지 못했습니다.", failure); }
+        } catch (MMLException failure) { throw new IllegalArgumentException(text("Could not copy the time signatures.", "박자표를 복사하지 못했습니다.", "拍子記号をコピーできませんでした。"), failure); }
         return copy;
     }
 
     static String position(MMLScore score, int tick) {
         Measure measure = new Measure(score, tick);
         int remainder = tick - measure.measuredTick() - measure.getBeat() * measure.getBeatTick();
-        return "눈금 " + measure.getMeasure() + " · " + (measure.getBeat() + 1) + "박"
-                + (remainder == 0 ? "" : " +" + remainder + "틱");
+        return text("Bar %d · Beat %d", "눈금 %d · %d박", "小節 %d・%d拍").formatted(measure.getMeasure(), measure.getBeat() + 1)
+                + (remainder == 0 ? "" : " +" + remainder + text(" ticks", "틱", "ティック"));
     }
 
     static String musicalPosition(MMLScore score, int tick) {
-        if (tick < 0) return "위치 확인 필요";
+        if (tick < 0) return text("Check position", "위치 확인 필요", "位置を確認");
         Measure measure = new Measure(score, tick);
         int remainder = tick - measure.measuredTick() - measure.getBeat() * measure.getBeatTick();
-        String result = "눈금 " + measure.getMeasure() + " · " + (measure.getBeat() + 1) + "박";
+        String result = text("Bar %d · Beat %d", "눈금 %d · %d박", "小節 %d・%d拍").formatted(measure.getMeasure(), measure.getBeat() + 1);
         if (remainder == 0) return result;
         int a = remainder, b = measure.getBeatTick();
         while (b != 0) { int next = a % b; a = b; b = next; }
-        return result + " +" + (remainder / a) + "/" + (measure.getBeatTick() / a) + "박";
+        return result + text(" +%d/%d beat", " +%d/%d박", " +%d/%d拍").formatted(remainder / a, measure.getBeatTick() / a);
     }
 
     interface SourceNavigator {
@@ -257,15 +261,19 @@ public final class ScorebookExportDialog extends JDialog {
         var names = new java.util.LinkedHashMap<Integer, String>();
         for (int index = 0; index < score.getTrackCount(); index++) {
             String name = score.getTrack(index).getTrackName();
-            names.put(index, name == null || name.isBlank() ? "이름 없는 트랙" : name);
+            names.put(index, name == null || name.isBlank() ? text("Untitled track", "이름 없는 트랙", "名称未設定のトラック") : name);
         }
         MMLScore timing = timingSnapshot(score);
         if (saved == null) return new ScorebookCharacterCounter.Input(timing, List.of(),
-                ScorebookSplitter.Options.defaults(), Map.copyOf(names), "악보집 분할에서 내보낼 파트를 먼저 선택하세요.");
+                ScorebookSplitter.Options.defaults(), Map.copyOf(names), text("First select the parts to export in Split Scorebook.",
+                        "악보집 분할에서 내보낼 파트를 먼저 선택하세요.",
+                        "「楽譜集の分割」で書き出すパートを先に選んでください。"));
         var options = new ScorebookSplitter.Options(saved.charLimit(), 20, saved.allowNopt(), saved.allowSustainSplit());
         PartModel parts = new PartModel(score, () -> {});
         boolean uncertain = restoreAssignments(parts, saved, List.copyOf(score.getTrackList()), view.getDocumentRebuildKey());
-        String problem = uncertain ? "트랙 구성이 바뀌었습니다. 악보집 분할에서 파트 배정을 확인하세요." : parts.assignmentProblem();
+        String problem = uncertain ? text("The tracks have changed. Check the part assignments in Split Scorebook.",
+                "트랙 구성이 바뀌었습니다. 악보집 분할에서 파트 배정을 확인하세요.",
+                "トラック構成が変わりました。「楽譜集の分割」でパートの割り当てを確認してください。") : parts.assignmentProblem();
         if (problem == null) SESSION_SETTINGS.put(view.getDocumentSessionKey(), new SavedSettings(view.getDocumentRebuildKey(),
                 saved.multiple(), saved.scoreCount(), saved.charLimit(), saved.allowNopt(), saved.allowSustainSplit(),
                 captureAssignments(parts, score.getTrackList()), saved.manualCuts(), saved.cutTicks(), saved.selectedCutTick()));
@@ -370,9 +378,9 @@ public final class ScorebookExportDialog extends JDialog {
         private final PartModel parts;
         private List<Integer> cutTicks = List.of();
         private int selectedCutTick;
-        private final JComboBox<String> cutMode = new JComboBox<>(new String[]{"자동 분할", "직접 자르기"});
-        private final JButton adoptAutomaticCuts = new JButton("계산된 위치 조정");
-        private final JButton editCuts = new JButton("악보에서 자르기");
+        private final JComboBox<String> cutMode = new JComboBox<>(new String[]{text("Automatic", "자동 분할", "自動分割"), text("Manual cuts", "직접 자르기", "手動分割")});
+        private final JButton adoptAutomaticCuts = new JButton(text("Adjust calculated cuts", "계산된 위치 조정", "自動分割位置を調整"));
+        private final JButton editCuts = new JButton(text("Mark cuts in score", "악보에서 자르기", "楽譜上で位置を指定"));
         private final JLabel cutSummary = new JLabel();
         private JSplitPane mainSplit;
         private final JTable partTable;
@@ -380,33 +388,37 @@ public final class ScorebookExportDialog extends JDialog {
         private final JTable pageTable;
         private final ProblemModel problems;
         private final JTable problemTable;
-        private final JButton jump = new JButton("위치로 이동");
+        private final JButton jump = new JButton(text("Go to position", "위치로 이동", "位置へ移動"));
         private final JTextArea problemDetails = new JTextArea(3, 40);
         private final JPanel resultViews = new JPanel(new CardLayout());
         private final JPanel bookRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         private final JLabel selection = new JLabel();
-        private final JLabel status = new JLabel("분할할 파트를 고른 뒤 ‘분할 계산’을 누르세요.");
+        private final JLabel status = new JLabel(text("Choose the parts to split, then click Calculate split.",
+                "분할할 파트를 고른 뒤 ‘분할 계산’을 누르세요.",
+                "分割するパートを選び、「分割を計算」を押してください。"));
         private final JTextArea details = new JTextArea(2, 30);
         private final JProgressBar progress = new JProgressBar();
         private final JSpinner limit = new JSpinner(new SpinnerNumberModel(2400, 1, 2400, 100));
-        private final JComboBox<String> mode = new JComboBox<>(new String[]{"악보 하나 (최대 6파트)", "다악보 동시 연주"});
+        private final JComboBox<String> mode = new JComboBox<>(new String[]{text("Single score (up to 6 parts)", "악보 하나 (최대 6파트)", "楽譜1冊（最大6パート）"), text("Multiple scores in sync", "다악보 동시 연주", "複数楽譜の同時演奏")});
         private final JSpinner scoreCount = new JSpinner(new SpinnerNumberModel(3, 2, 24, 1));
-        private final JLabel scoreCountLabel = new JLabel("동시 악보 수");
+        private final JLabel scoreCountLabel = new JLabel(text("Scores played together", "동시 악보 수", "同時演奏する楽譜数"));
         private final JComboBox<Integer> assignmentEditor = new JComboBox<>();
-        private final JButton assignAutomatically = new JButton("트랙별 자동 배정");
+        private final JButton assignAutomatically = new JButton(text("Assign by track", "트랙별 자동 배정", "トラック別に自動割り当て"));
         private final JComboBox<String> book = new JComboBox<>();
-        private final JButton selectSounding = new JButton("음표 있는 파트 모두 선택");
-        private final JCheckBox allowNopt = new JCheckBox("음 번호로 글자 수 줄이기");
-        private final JCheckBox allowSustainSplit = new JCheckBox("긴 음·이음줄 도중 분할 허용 (다음 장에서 다시 발음)");
+        private final JButton selectSounding = new JButton(text("Select all parts with notes", "음표 있는 파트 모두 선택", "音符のあるパートをすべて選択"));
+        private final JCheckBox allowNopt = new JCheckBox(text("Use note numbers to reduce characters", "음 번호로 글자 수 줄이기", "音程番号を使って文字数を削減"));
+        private final JCheckBox allowSustainSplit = new JCheckBox(text("Allow cuts within held notes or slurs (reattack on next page)",
+                "긴 음·이음줄 도중 분할 허용 (다음 장에서 다시 발음)",
+                "長い音やスラーの途中で分割を許可（次のページで再発音）"));
         private final JTabbedPane preview = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
-        private final JButton calculate = new JButton("분할 계산");
-        private final JButton repairAndCalculate = new JButton("미세 길이 보정 후 분할");
+        private final JButton calculate = new JButton(text("Calculate split", "분할 계산", "分割を計算"));
+        private final JButton repairAndCalculate = new JButton(text("Adjust short durations and split", "미세 길이 보정 후 분할", "音の長さを微調整して分割"));
         private java.util.function.Predicate<JComponent> confirmTimingRepair = content -> JOptionPane.showConfirmDialog(this,
-                content, "분할용 사본 길이 보정 확인", JOptionPane.OK_CANCEL_OPTION, JOptionPane.INFORMATION_MESSAGE) == JOptionPane.OK_OPTION;
-        private final JButton cancel = new JButton("계산 취소");
-        private final JButton copy = new JButton("현재 탭 복사");
-        private final JButton save = new JButton("전체 악보 저장…");
-        private final JButton close = new JButton("닫기");
+                content, text("Confirm duration adjustments to the export copy", "분할용 사본 길이 보정 확인", "分割用コピーの長さ調整を確認"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.INFORMATION_MESSAGE) == JOptionPane.OK_OPTION;
+        private final JButton cancel = new JButton(text("Cancel calculation", "계산 취소", "計算を中止"));
+        private final JButton copy = new JButton(text("Copy current tab", "현재 탭 복사", "現在のタブをコピー"));
+        private final JButton save = new JButton(text("Save all scores…", "전체 악보 저장…", "すべての楽譜を保存…"));
+        private final JButton close = new JButton(text("Close", "닫기", "閉じる"));
         private final AtomicBoolean cancelled = new AtomicBoolean();
         private final Timer elapsedTimer = new Timer(1000, event -> updateBusyStatus());
         private final List<String> previewTexts = new ArrayList<>();
@@ -457,10 +469,12 @@ public final class ScorebookExportDialog extends JDialog {
         private void initialize() {
             JPanel heading = new JPanel();
             heading.setLayout(new BoxLayout(heading, BoxLayout.Y_AXIS));
-            JLabel title = new JLabel("악보집 만들기");
+            JLabel title = new JLabel(text("Create a scorebook", "악보집 만들기", "楽譜集を作成"));
             title.setFont(title.getFont().deriveFont(Font.BOLD, 17f));
             heading.add(title);
-            heading.add(new JLabel("각 악보는 멜로디와 화음을 합쳐 최대 6파트 · 20장입니다."));
+            heading.add(new JLabel(text("Each score supports up to 6 parts (melody and harmonies) and 20 pages.",
+                    "각 악보는 멜로디와 화음을 합쳐 최대 6파트 · 20장입니다.",
+                    "各楽譜はメロディーと和音を合わせて最大6パート、20ページまでです。")));
             add(heading, BorderLayout.NORTH);
 
             JPanel input = new JPanel(new BorderLayout(0, 5));
@@ -487,13 +501,13 @@ public final class ScorebookExportDialog extends JDialog {
             assignmentEditor.setRenderer(new DefaultListCellRenderer() {
                 private static final long serialVersionUID = 1L;
                 @Override public Component getListCellRendererComponent(javax.swing.JList<?> list, Object value, int index, boolean selected, boolean focused) {
-                    return super.getListCellRendererComponent(list, value == null ? "미배정" : "악보 " + value, index, selected, focused);
+                    return super.getListCellRendererComponent(list, value == null ? text("Unassigned", "미배정", "未割り当て") : text("Score ", "악보 ", "楽譜 ") + value, index, selected, focused);
                 }
             });
             partTable.getColumnModel().getColumn(6).setCellEditor(new DefaultCellEditor(assignmentEditor));
             partTable.getColumnModel().getColumn(6).setCellRenderer(new DefaultTableCellRenderer() {
                 private static final long serialVersionUID = 1L;
-                @Override protected void setValue(Object value) { setText(value == null ? "—" : "악보 " + value); }
+                @Override protected void setValue(Object value) { setText(value == null ? "—" : text("Score ", "악보 ", "楽譜 ") + value); }
             });
             JScrollPane inputs = new JScrollPane(partTable);
             inputs.setColumnHeaderView(partTable.getTableHeader());
@@ -508,11 +522,13 @@ public final class ScorebookExportDialog extends JDialog {
             first.add(scoreCount);
             options.add(first);
             JPanel limits = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 1));
-            limits.add(new JLabel("파트당 글자 수"));
+            limits.add(new JLabel(text("Character limit per part", "파트당 글자 수", "パートあたりの文字数")));
             limit.setPreferredSize(new Dimension(85, 28));
             limits.add(limit);
             limits.add(allowNopt);
-            allowNopt.setToolTipText("모바일 내보내기의 N 명령 최적화 옵션입니다. 바꾸면 다시 분할합니다.");
+            allowNopt.setToolTipText(text("Enables note-number (N) optimization for mobile export. Recalculate after changing it.",
+                    "모바일 내보내기의 N 명령 최적화 옵션입니다. 바꾸면 다시 분할합니다.",
+                    "モバイル書き出しのNコマンド最適化です。変更後は再計算してください。"));
             options.add(limits);
             JPanel second = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 1));
             second.add(allowSustainSplit);
@@ -521,15 +537,17 @@ public final class ScorebookExportDialog extends JDialog {
 
             JPanel preparation = new JPanel(new BorderLayout(0, 4));
             JPanel cutOptions = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 1));
-            cutOptions.add(new JLabel("자르는 방법"));
+            cutOptions.add(new JLabel(text("Split method", "자르는 방법", "分割方法")));
             cutOptions.add(cutMode);
             cutOptions.add(editCuts);
             cutOptions.add(cutSummary);
             preparation.add(cutOptions, BorderLayout.NORTH);
             preparation.add(input, BorderLayout.CENTER);
             preparation.setPreferredSize(new Dimension(980, 300));
-            editCuts.setToolTipText("노트 화면으로 돌아가 템포 위의 선택 바에서 자를 위치를 고릅니다.");
-            adoptAutomaticCuts.setToolTipText("계산된 분할점을 실제 악보 위에서 조정합니다.");
+            editCuts.setToolTipText(text("Return to the piano roll and mark cut points on the bar above the tempo lane.",
+                    "노트 화면으로 돌아가 템포 위의 선택 바에서 자를 위치를 고릅니다.",
+                    "ピアノロールに戻り、テンポ欄の上のバーで分割位置を指定します。"));
+            adoptAutomaticCuts.setToolTipText(text("Adjust the calculated cuts on the score.", "계산된 분할점을 실제 악보 위에서 조정합니다.", "計算された分割位置を楽譜上で調整します。"));
 
             JPanel output = new JPanel(new BorderLayout(0, 6));
             JPanel resultHeading = new JPanel();
@@ -544,14 +562,16 @@ public final class ScorebookExportDialog extends JDialog {
             details.setWrapStyleWord(true);
             details.setOpaque(false);
             details.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
-            details.setText("기본 설정은 음과 이음줄을 끊지 않는 위치에서 나눕니다. 눈금 번호는 피아노롤과 같이 0부터, 박은 1부터 표시합니다.");
+            details.setText(text("By default, cuts preserve held notes and slurs. Bar numbers start at 0 as on the piano roll, and beats start at 1.",
+                    "기본 설정은 음과 이음줄을 끊지 않는 위치에서 나눕니다. 눈금 번호는 피아노롤과 같이 0부터, 박은 1부터 표시합니다.",
+                    "初期設定では長い音やスラーを途中で切りません。小節番号はピアノロールと同じく0から、拍は1から数えます。"));
             JScrollPane detailScroll = new JScrollPane(details);
             detailScroll.setBorder(BorderFactory.createEmptyBorder());
             detailScroll.setOpaque(false);
             detailScroll.getViewport().setOpaque(false);
             detailScroll.setPreferredSize(new Dimension(800, 43));
             resultHeading.add(detailScroll);
-            bookRow.add(new JLabel("미리 볼 악보"));
+            bookRow.add(new JLabel(text("Score to preview", "미리 볼 악보", "プレビューする楽譜")));
             book.setPreferredSize(new Dimension(210, 27));
             bookRow.add(book);
             bookRow.add(adoptAutomaticCuts);
@@ -641,9 +661,11 @@ public final class ScorebookExportDialog extends JDialog {
         private void updateCutControls() {
             cutMode.setEnabled(!busy);
             cutSummary.setText(manualCuts()
-                    ? cutTicks.size() + "곳 선택 · " + (cutTicks.size() + 1) + "장"
-                    : "글자 수에 맞춰 나눕니다.");
-            cutSummary.setToolTipText("직접 자르기는 지정한 위치를 이동하거나 분할점을 추가하지 않습니다. 분할점이 없으면 한 장으로 검증합니다.");
+                    ? text("Cuts: %d · Pages: %d", "%d곳 선택 · %d장", "%dか所を選択・%dページ").formatted(cutTicks.size(), cutTicks.size() + 1)
+                    : text("Split to fit the character limit.", "글자 수에 맞춰 나눕니다.", "文字数の上限に合わせて分割します。"));
+            cutSummary.setToolTipText(text("Manual mode uses exactly the specified cuts. With no cuts, the score is checked as a single page.",
+                    "직접 자르기는 지정한 위치를 이동하거나 분할점을 추가하지 않습니다. 분할점이 없으면 한 장으로 검증합니다.",
+                    "手動では指定した位置のみで分割します。分割点がない場合は1ページとして検証します。"));
             editCuts.setVisible(manualCuts());
             editCuts.setEnabled(!busy && navigator != null && navigator.canEditCuts());
         }
@@ -655,16 +677,22 @@ public final class ScorebookExportDialog extends JDialog {
 
         private void editCutsOnScore() {
             if (busy || navigator == null || !navigator.canEditCuts()) {
-                details.setText("원본 편집 창에서 악보집 분할을 열면 악보 위에서 자를 수 있습니다.");
+                details.setText(text("Open Split Scorebook in the main editor to mark cuts on the score.",
+                        "원본 편집 창에서 악보집 분할을 열면 악보 위에서 자를 수 있습니다.",
+                        "元の編集画面で「楽譜集の分割」を開くと、楽譜上で分割位置を指定できます。"));
                 return;
             }
             if (!sourceUnchanged()) {
-                details.setText("원본 악보가 바뀌었습니다. 이 창을 닫고 다시 열어 주세요.");
+                details.setText(text("The source score has changed. Close and reopen this window.",
+                        "원본 악보가 바뀌었습니다. 이 창을 닫고 다시 열어 주세요.",
+                        "元の楽譜が変更されました。この画面を閉じて開き直してください。"));
                 return;
             }
             var sequencer = MabiDLS.getInstance().getSequencer();
             if (sequencer != null && sequencer.isRunning()) {
-                details.setText("재생을 멈춘 뒤 원본 위치로 이동해 주세요.");
+                details.setText(text("Stop playback before jumping to the source position.",
+                        "재생을 멈춘 뒤 원본 위치로 이동해 주세요.",
+                        "再生を停止してから元の位置へ移動してください。"));
                 return;
             }
             if (!manualCuts()) {
@@ -712,8 +740,12 @@ public final class ScorebookExportDialog extends JDialog {
                 if (!adopted.isEmpty()) selectedCutTick = adopted.get(0);
             } finally { restoringSettings = false; }
             invalidateResult();
-            details.setText("계산된 위치를 가져왔습니다. 쉬는 곳이나 프레이즈 끝으로 옮긴 뒤 다시 계산하세요. 지정한 위치에서만 자릅니다."
-                    + (hadCorrections ? "\n이전 사본의 길이 보정은 재사용하지 않습니다. 필요하면 ‘미세 길이 보정 후 분할’에서 내용을 다시 확인하세요." : ""));
+            details.setText(text("Calculated cuts imported. Move them to rests or phrase endings, then recalculate. Only marked positions will be used.",
+                    "계산된 위치를 가져왔습니다. 쉬는 곳이나 프레이즈 끝으로 옮긴 뒤 다시 계산하세요. 지정한 위치에서만 자릅니다.",
+                    "自動分割位置を読み込みました。休符やフレーズの終わりへ移動し、再計算してください。指定した位置だけで分割します。")
+                    + (hadCorrections ? text("\nDuration adjustments from the previous copy are discarded. Use Adjust short durations and split to review them again.",
+                            "\n이전 사본의 길이 보정은 재사용하지 않습니다. 필요하면 ‘미세 길이 보정 후 분할’에서 내용을 다시 확인하세요.",
+                            "\n以前のコピーの長さ調整は引き継がれません。必要なら「音の長さを微調整して分割」で再確認してください。") : ""));
             editCutsOnScore();
         }
 
@@ -726,7 +758,9 @@ public final class ScorebookExportDialog extends JDialog {
 
         private JPanel problemPanel() {
             JPanel panel = new JPanel(new BorderLayout(0, 6));
-            panel.add(new JLabel("오류 더블클릭·Enter: 음표 오류는 원본으로, 자르기 오류는 분할점으로 이동합니다. 눈금은 0부터, 박은 1부터입니다."), BorderLayout.NORTH);
+            panel.add(new JLabel(text("Double-click an error or press Enter to go to its source note or cut point. Bars start at 0 and beats at 1.",
+                    "오류 더블클릭·Enter: 음표 오류는 원본으로, 자르기 오류는 분할점으로 이동합니다. 눈금은 0부터, 박은 1부터입니다.",
+                    "エラーをダブルクリックするかEnterを押すと、該当する元の音符または分割位置に移動します。小節は0から、拍は1から数えます。")), BorderLayout.NORTH);
             configureTable(problemTable);
             problemTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             problemTable.setDefaultRenderer(Object.class, new TooltipRenderer());
@@ -785,26 +819,34 @@ public final class ScorebookExportDialog extends JDialog {
             if (!cutTicks.contains(tick) && cutTicks.contains(problem.endTick())) tick = problem.endTick();
             else if (problem.startTick() < 0 && !cutTicks.isEmpty()) tick = cutTicks.get(0);
             selectedCutTick = tick;
-            details.setText(problem.message() + "\n선택된 구간의 분할점을 옮기거나 추가·삭제한 뒤 다시 계산하세요. 원본 음표는 변경하지 않습니다.");
+            details.setText(problem.message() + text("\nMove, add, or remove cuts in the selected range, then recalculate. The source notes are preserved.",
+                    "\n선택된 구간의 분할점을 옮기거나 추가·삭제한 뒤 다시 계산하세요. 원본 음표는 변경하지 않습니다.",
+                    "\n選択範囲の分割位置を移動・追加・削除して再計算してください。元の音符は保持されます。"));
             editCutsOnScore();
         }
 
         private void updateProblemSelection() {
             var problem = selectedProblem();
-            jump.setText(isCutProblem(problem) ? "자르기 위치로 이동" : "위치로 이동");
+            jump.setText(isCutProblem(problem) ? text("Go to cut point", "자르기 위치로 이동", "分割位置へ移動") : text("Go to position", "위치로 이동", "位置へ移動"));
             jump.setEnabled(!busy && (isCutProblem(problem) ? navigator != null && navigator.canEditCuts() : navigator != null && hasTarget(problem)));
             if (problem == null) { problemDetails.setText(""); return; }
             if (isCutProblem(problem)) {
-                problemDetails.setText(problem.message() + "\n확인할 구간: " + problems.range(problem)
-                        + "\n더블클릭·Enter로 악보 위 선택 바에서 위치를 조정하세요.");
+                problemDetails.setText(problem.message() + text("\nRange to check: ", "\n확인할 구간: ", "\n確認する範囲：") + problems.range(problem)
+                        + text("\nDouble-click or press Enter to adjust the cut using the bar above the score.",
+                                "\n더블클릭·Enter로 악보 위 선택 바에서 위치를 조정하세요.",
+                                "\nダブルクリックまたはEnterで、楽譜上のバーから分割位置を調整してください。"));
                 problemDetails.setCaretPosition(0);
                 return;
             }
-            problemDetails.setText(problem.message() + "\n오류 구간: " + problems.range(problem)
-                    + (hasTarget(problem) ? "\n수정할 음: " + ScoreValidationDialog.noteText(problem.note())
+            problemDetails.setText(problem.message() + text("\nError range: ", "\n오류 구간: ", "\nエラー範囲：") + problems.range(problem)
+                    + (hasTarget(problem) ? text("\nNote to edit: ", "\n수정할 음: ", "\n修正する音符：") + ScoreValidationDialog.noteText(problem.note())
                             + " · " + musicalPosition(timing, problem.noteTick())
-                            + (navigator == null ? " (원본 편집 창에서 다시 열어 주세요.)" : " — 이동 후 음표 길이와 앞뒤 간격을 확인하세요.")
-                            : "\n정확한 원본 음표를 특정하지 못해 자동으로 이동할 수 없습니다."));
+                            + (navigator == null ? text(" (Reopen this from the main editor.)", " (원본 편집 창에서 다시 열어 주세요.)", "（元の編集画面から開き直してください。）") : text(" — Check the note length and surrounding gaps at this position.",
+                                    " — 이동 후 음표 길이와 앞뒤 간격을 확인하세요.",
+                                    " — 移動先で音の長さと前後の間隔を確認してください。"))
+                            : text("\nCould not identify the exact source note to jump to.",
+                                    "\n정확한 원본 음표를 특정하지 못해 자동으로 이동할 수 없습니다.",
+                                    "\n元の音符を特定できず、自動的に移動できません。")));
             problemDetails.setCaretPosition(0);
         }
 
@@ -818,20 +860,24 @@ public final class ScorebookExportDialog extends JDialog {
             if (isCutProblem(problem)) { jumpToCutProblem(problem); return; }
             if (!hasTarget(problem)) return;
             if (!sourceUnchanged()) {
-                problemDetails.setText("원본 악보가 바뀌었습니다. 이 창을 닫고 다시 분할 계산해 주세요.");
+                problemDetails.setText(text("The source score has changed. Close this window and calculate the split again.",
+                        "원본 악보가 바뀌었습니다. 이 창을 닫고 다시 분할 계산해 주세요.",
+                        "元の楽譜が変更されました。この画面を閉じて分割を再計算してください。"));
                 jump.setEnabled(false);
                 return;
             }
             var notes = sourceScore.getTrack(problem.trackIndex()).getMMLEventAtIndex(problem.partIndex()).getMMLNoteEventList();
             boolean targetExists = notes.stream().anyMatch(note -> note.getTickOffset() == problem.noteTick() && note.getNote() == problem.note());
             if (!targetExists) {
-                problemDetails.setText("해당 원본 음표를 찾지 못했습니다. 이 창을 닫고 다시 분할 계산해 주세요.");
+                problemDetails.setText(text("Could not find the source note. Close this window and calculate the split again.",
+                        "해당 원본 음표를 찾지 못했습니다. 이 창을 닫고 다시 분할 계산해 주세요.",
+                        "元の音符が見つかりません。この画面を閉じて分割を再計算してください。"));
                 jump.setEnabled(false);
                 return;
             }
             var sequencer = MabiDLS.getInstance().getSequencer();
             if (sequencer != null && sequencer.isRunning()) {
-                problemDetails.setText("재생을 멈춘 뒤 위치로 이동해 주세요.");
+                problemDetails.setText(text("Stop playback before jumping to the position.", "재생을 멈춘 뒤 위치로 이동해 주세요.", "再生を停止してから該当位置へ移動してください。"));
                 return;
             }
             ScoreValidation.Issue issue = new ScoreValidation.Issue(ScoreValidation.Severity.ERROR, problem.code(),
@@ -850,7 +896,9 @@ public final class ScorebookExportDialog extends JDialog {
 
         private void updateSelection() {
             int count = parts.selected().size();
-            selection.setText("선택 " + count + "파트 · 악보 " + parts.groupCount + "개 · 배정 순서를 모든 장에서 유지합니다.");
+            selection.setText(text("Selected parts: %d · Scores: %d · Part order is kept on every page.",
+                    "선택 %d파트 · 악보 %d개 · 배정 순서를 모든 장에서 유지합니다.",
+                    "選択：%dパート・楽譜%d冊・すべてのページで割り当て順が維持されます。").formatted(count, parts.groupCount));
             selectSounding.setEnabled(!busy && (parts.multiple || parts.soundingCount() <= 6));
         }
 
@@ -879,11 +927,15 @@ public final class ScorebookExportDialog extends JDialog {
             problems.setProblems(List.of(), List.of());
             bookRow.setVisible(true);
             ((CardLayout)resultViews.getLayout()).show(resultViews, "pages");
-            status.setText("설정을 확인하고 ‘분할 계산’을 누르세요.");
+            status.setText(text("Check your settings and click Calculate split.", "설정을 확인하고 ‘분할 계산’을 누르세요.", "設定を確認し、「分割を計算」を押してください。"));
             String problem = parts.assignmentProblem();
             details.setText(problem == null
-                    ? (manualCuts() ? "악보에서 선택한 위치대로 자릅니다. 바꾸려면 ‘악보에서 자르기’를 누르세요."
-                            : "각 악보의 배정과 입력 파트를 확인하세요. 기본 설정은 긴 음과 이음줄을 끊지 않는 위치에서 나눕니다.")
+                    ? (manualCuts() ? text("Only the marked positions will be used. Click Mark cuts in score to change them.",
+                            "악보에서 선택한 위치대로 자릅니다. 바꾸려면 ‘악보에서 자르기’를 누르세요.",
+                            "楽譜上で指定した位置で分割します。変更するには「楽譜上で位置を指定」を押してください。")
+                            : text("Check each score and its assigned input parts. By default, cuts preserve held notes and slurs.",
+                                    "각 악보의 배정과 입력 파트를 확인하세요. 기본 설정은 긴 음과 이음줄을 끊지 않는 위치에서 나눕니다.",
+                                    "各楽譜の割り当てと入力パートを確認してください。初期設定では長い音やスラーを途中で切りません。"))
                     : problem);
             updateCutControls();
             updateSelection();
@@ -910,8 +962,12 @@ public final class ScorebookExportDialog extends JDialog {
         }
 
         static String repairDescription(MMLScore timing, List<ScorebookTimingRepair.Change> changes) {
-            StringBuilder text = new StringBuilder("원본 악보는 변경하지 않습니다. 이번 분할용 사본에서만 아래 음표의 끝을 조금 조정합니다.\n");
-            text.append("음표 시작·템포·전체 종료 위치는 유지합니다. 다른 문제가 남아 있으면 분할이 중단될 수 있습니다.\n\n");
+            StringBuilder text = new StringBuilder(text("Only the following note endings in the export copy will be adjusted. The source score is preserved.\n",
+                    "원본 악보는 변경하지 않습니다. 이번 분할용 사본에서만 아래 음표의 끝을 조금 조정합니다.\n",
+                    "分割用のコピーで、次の音の終わりだけを微調整します。元の楽譜は保持されます。\n"));
+            text.append(text("Note starts, tempos, and the overall ending stay in place. Other issues may still prevent splitting.\n\n",
+                    "음표 시작·템포·전체 종료 위치는 유지합니다. 다른 문제가 남아 있으면 분할이 중단될 수 있습니다.\n\n",
+                    "音の開始位置、テンポ、曲の終了位置は保持されます。ほかに問題がある場合は分割できないことがあります。\n\n"));
             for (var change : changes) {
                 int cursor = Math.min(change.oldEnd(), change.newEnd()), end = Math.max(change.oldEnd(), change.newEnd());
                 double milliseconds = 0;
@@ -921,11 +977,11 @@ public final class ScorebookExportDialog extends JDialog {
                     milliseconds += (next - cursor) * 60000.0 / (96.0 * timing.getTempoOnTick(cursor));
                     cursor = next;
                 }
-                text.append(change.trackIndex() + 1).append("번 트랙 · ").append(ScoreValidationDialog.partText(change.partIndex()))
+                text.append(text("Track %d · ", "%d번 트랙 · ", "トラック%d・").formatted(change.trackIndex() + 1)).append(ScoreValidationDialog.partText(change.partIndex()))
                         .append(" · ").append(ScoreValidationDialog.noteText(change.note())).append(" · ").append(musicalPosition(timing, change.noteTick())).append('\n')
-                        .append("음 끝: ").append(musicalPosition(timing, change.oldEnd())).append(" → ").append(musicalPosition(timing, change.newEnd()))
-                        .append(" (약 ").append(String.format(java.util.Locale.ROOT, "%.2f", milliseconds)).append("밀리초 ")
-                        .append(change.newEnd() < change.oldEnd() ? "짧아짐" : "길어짐").append(")\n\n");
+                        .append(text("Note end: ", "음 끝: ", "音の終わり：")).append(musicalPosition(timing, change.oldEnd())).append(" → ").append(musicalPosition(timing, change.newEnd()))
+                        .append(text(" (about ", " (약 ", "（約")).append(String.format(java.util.Locale.ROOT, "%.2f", milliseconds)).append(text(" ms ", "밀리초 ", "ミリ秒"))
+                        .append(change.newEnd() < change.oldEnd() ? text("shorter", "짧아짐", "短縮") : text("longer", "길어짐", "延長")).append(")\n\n");
             }
             return text.toString();
         }
@@ -965,8 +1021,10 @@ public final class ScorebookExportDialog extends JDialog {
                 updateGroupingControls();
             } finally { restoringSettings = false; }
             invalidateResult();
-            status.setText("이 악보에서 사용한 분할 설정을 복원했습니다.");
-            if (uncertain) details.setText("트랙 구성이 바뀌어 일부 파트의 이전 배정을 확인할 수 없습니다. 선택과 ‘배정할 악보’를 확인해 주세요.");
+            status.setText(text("Restored this score's split settings.", "이 악보에서 사용한 분할 설정을 복원했습니다.", "この楽譜の分割設定を復元しました。"));
+            if (uncertain) details.setText(text("The track list changed. Check your selections and score assignments.",
+                    "트랙 구성이 바뀌어 일부 파트의 이전 배정을 확인할 수 없습니다. 선택과 ‘배정할 악보’를 확인해 주세요.",
+                    "トラック構成が変わり、以前の割り当てを一部確認できません。選択と割り当て先を確認してください。"));
         }
 
         void startCalculation() {
@@ -977,7 +1035,9 @@ public final class ScorebookExportDialog extends JDialog {
             if (busy || parts.selected().isEmpty()) return;
             if (!commitCalculationSettings()) return;
             if (approvedRepair != null && approvedRepair != repairPreview) {
-                details.setText("설정이 바뀌었습니다. ‘미세 길이 보정 후 분할’을 눌러 보정 내용을 다시 확인해 주세요.");
+                details.setText(text("Settings changed. Click Adjust short durations and split to review the adjustments again.",
+                        "설정이 바뀌었습니다. ‘미세 길이 보정 후 분할’을 눌러 보정 내용을 다시 확인해 주세요.",
+                        "設定が変わりました。「音の長さを微調整して分割」で再度内容を確認してください。"));
                 return;
             }
             List<List<ScorebookSplitter.SourcePart>> groups = approvedRepair == null ? parts.groups() : approvedRepair.groups();
@@ -987,8 +1047,12 @@ public final class ScorebookExportDialog extends JDialog {
             List<Integer> selectedCuts = List.copyOf(cutTicks);
             invalidateResult();
             cancelled.set(false);
-            setBusy(true, manual ? "지정한 위치에서 모든 파트를 자르고 결과를 검증하고 있습니다…"
-                    : "모든 파트를 같은 시점에서 나누고 결과를 검증하고 있습니다…");
+            setBusy(true, manual ? text("Cutting all parts at the marked positions and verifying the results…",
+                    "지정한 위치에서 모든 파트를 자르고 결과를 검증하고 있습니다…",
+                    "指定位置ですべてのパートを分割し、結果を検証中…")
+                    : text("Splitting all parts at the same positions and verifying the results…",
+                            "모든 파트를 같은 시점에서 나누고 결과를 검증하고 있습니다…",
+                            "すべてのパートを同じ位置で分割し、結果を検証中…"));
             new SwingWorker<ScorebookSplitter.Result, Void>() {
                 @Override protected ScorebookSplitter.Result doInBackground() {
                     return manual ? ScorebookSplitter.splitGroupedAtCuts(timing, groups, options, selectedCuts, cancelled::get)
@@ -998,14 +1062,18 @@ public final class ScorebookExportDialog extends JDialog {
                     try {
                         ScorebookSplitter.Result calculated = get();
                         if (cancelled.get()) {
-                            status.setText("분할 계산을 취소했습니다.");
-                            details.setText("악보는 변경되지 않았습니다. 설정을 바꾸고 다시 계산할 수 있습니다.");
+                            status.setText(text("Split calculation canceled.", "분할 계산을 취소했습니다.", "分割の計算を中止しました。"));
+                            details.setText(text("Your score is unchanged. Change the settings and calculate again.",
+                                    "악보는 변경되지 않았습니다. 설정을 바꾸고 다시 계산할 수 있습니다.",
+                                    "楽譜は変更されていません。設定を変更して再計算できます。"));
                         } else {
                             displayResult(calculated, options);
                             if (approvedRepair != null && result != null) {
                                 resultCorrections = approvedRepair.changes();
-                                status.setText(status.getText() + " · 사본 길이 보정 " + resultCorrections.size() + "건");
-                                details.append("\n분할용 사본에만 미세 길이 보정 " + resultCorrections.size() + "건을 적용했습니다. 전체 저장에 보정내역.txt를 포함합니다.");
+                                status.setText(status.getText() + text(" · Export-copy duration adjustments: ", " · 사본 길이 보정 ", "・コピーの長さ調整：") + resultCorrections.size() + text("", "건", "件"));
+                                details.append(text("\nDuration adjustments applied to the export copy: ", "\n분할용 사본에만 미세 길이 보정 ", "\n分割用コピーの長さ調整：") + resultCorrections.size() + text(". See Adjustments.txt in the saved folder.",
+                                        "건을 적용했습니다. 전체 저장에 보정내역.txt를 포함합니다.",
+                                        "件。保存時に「調整内容.txt」を出力します。"));
                                 updatePreview();
                             }
                         }
@@ -1025,14 +1093,16 @@ public final class ScorebookExportDialog extends JDialog {
             if (partTable.isEditing()) partTable.getCellEditor().stopCellEditing();
             if (parts.multiple) try { scoreCount.commitEdit(); }
             catch (java.text.ParseException failure) {
-                details.setText("동시 악보 수는 2부터 24 사이의 숫자로 입력해 주세요.");
+                details.setText(text("Enter a simultaneous score count from 2 to 24.",
+                        "동시 악보 수는 2부터 24 사이의 숫자로 입력해 주세요.",
+                        "同時演奏する楽譜数は2～24で入力してください。"));
                 return false;
             }
             String assignmentProblem = parts.assignmentProblem();
             if (assignmentProblem != null) { details.setText(assignmentProblem); return false; }
             try { limit.commitEdit(); }
             catch (java.text.ParseException failure) {
-                details.setText("글자 수는 1부터 2400 사이의 숫자로 입력해 주세요.");
+                details.setText(text("Enter a character limit from 1 to 2400.", "글자 수는 1부터 2400 사이의 숫자로 입력해 주세요.", "文字数の上限は1～2400で入力してください。"));
                 return false;
             }
             return true;
@@ -1047,22 +1117,34 @@ public final class ScorebookExportDialog extends JDialog {
             preview.removeAll();
             book.removeAllItems();
             if (result == null) {
-                status.setText("분할 결과를 내보낼 수 없습니다.");
+                status.setText(text("Unable to export the split results.", "분할 결과를 내보낼 수 없습니다.", "分割結果を書き出せません。"));
                 showProblems(calculated.problems(), calculated.errors());
-                details.setText((manualCuts() ? "선택한 위치는 그대로입니다. 자르기 오류는 악보 위 선택 바에서 조정하세요.\n" : "")
-                        + "아래 오류 목록에서 트랙·파트와 위치를 확인하세요. 원본 음표로 이동해 수정한 뒤 다시 분할할 수 있습니다.");
+                details.setText((manualCuts() ? text("The marked cuts are unchanged. Use the bar above the score to adjust them.\n",
+                        "선택한 위치는 그대로입니다. 자르기 오류는 악보 위 선택 바에서 조정하세요.\n",
+                        "指定した位置はそのままです。楽譜上のバーで分割位置を調整してください。\n") : "")
+                        + text("Check the track, part, and position in the list below. Jump to the source note, edit it, and recalculate.",
+                                "아래 오류 목록에서 트랙·파트와 위치를 확인하세요. 원본 음표로 이동해 수정한 뒤 다시 분할할 수 있습니다.",
+                                "下のエラー一覧でトラック、パート、位置を確認し、元の音符に移動して修正後に再計算してください。"));
             } else {
                 problems.setProblems(List.of(), List.of());
                 bookRow.setVisible(true);
                 ((CardLayout)resultViews.getLayout()).show(resultViews, "pages");
                 int bookCount = result.bookCount();
-                for (int b = 0; b < bookCount; b++) book.addItem("악보 " + (b + 1) + " · " + result.bookPartCounts().get(b) + "파트");
+                for (int b = 0; b < bookCount; b++) book.addItem(text("Score %d · Parts: %d", "악보 %d · %d파트", "楽譜 %d・%dパート").formatted(b + 1, result.bookPartCounts().get(b)));
                 long warnings = result.pages().stream().mapToLong(page -> page.warnings().size()).sum();
-                status.setText("악보 " + bookCount + "개 × " + result.pages().size() + "장 준비 완료 · 선택 파트의 시간·글자 수 검증 완료"
-                        + (warnings == 0 ? "" : " · 재발음 주의 " + warnings + "건"));
-                details.setText("각 장의 선택한 파트 코드를 모두 해당 입력란에 넣으세요. 일부만 옮기면 템포가 달라질 수 있습니다.\n"
-                        + "각 장의 끝 위치는 다음 장의 시작 위치입니다. 전체 저장에는 장별 MML, 파트별 입력문과 분할표를 포함합니다."
-                        + (warnings == 0 ? "" : " ‘주의’ 탭에서 끊어진 긴 음·이음줄의 위치를 확인하세요."));
+                status.setText(text("Scores: %d × Pages: %d · Timing and character counts verified",
+                        "악보 %d개 × %d장 준비 완료 · 선택 파트의 시간·글자 수 검증 완료",
+                        "楽譜%d冊 × %dページの準備完了・選択パートの長さと文字数を確認済み").formatted(bookCount, result.pages().size())
+                        + (warnings == 0 ? "" : text(" · Reattack warnings: ", " · 재발음 주의 ", "・再発音の注意：") + warnings + text("", "건", "件")));
+                details.setText(text("Paste every selected part on each page into its matching field. Omitting parts may change the tempo.\n",
+                        "각 장의 선택한 파트 코드를 모두 해당 입력란에 넣으세요. 일부만 옮기면 템포가 달라질 수 있습니다.\n",
+                        "各ページの選択パートをすべて対応する入力欄に貼り付けてください。一部だけを移すとテンポが変わる場合があります。\n")
+                        + text("The end of one page is the start of the next. Save all includes MML for each page, individual part codes, and the split map.",
+                                "각 장의 끝 위치는 다음 장의 시작 위치입니다. 전체 저장에는 장별 MML, 파트별 입력문과 분할표를 포함합니다.",
+                                "各ページの終了位置は次の開始位置です。一括保存にはページ別MML、各パートの入力コード、分割表が含まれます。")
+                        + (warnings == 0 ? "" : text(" Check the Warnings tab for held notes or slurs cut at a page break.",
+                                " ‘주의’ 탭에서 끊어진 긴 음·이음줄의 위치를 확인하세요.",
+                                "「注意」タブで分割された長い音やスラーの位置を確認してください。")));
                 if (!result.pages().isEmpty()) pageTable.setRowSelectionInterval(0, 0);
             }
             details.setCaretPosition(0);
@@ -1072,13 +1154,17 @@ public final class ScorebookExportDialog extends JDialog {
         private void showFailure(Throwable failure) {
             result = null;
             resultOptions = null;
-            status.setText("분할 계산을 완료하지 못했습니다.");
-            details.setText("계산을 완료하지 못했습니다. 설정을 확인한 뒤 다시 시도해 주세요.");
+            status.setText(text("Split calculation failed.", "분할 계산을 완료하지 못했습니다.", "分割を計算できませんでした。"));
+            details.setText(text("Check the split settings and try again.",
+                    "계산을 완료하지 못했습니다. 설정을 확인한 뒤 다시 시도해 주세요.",
+                    "分割設定を確認して再度お試しください。"));
             pages.setPages(List.of());
             previewTexts.clear();
             preview.removeAll();
             book.removeAllItems();
-            showProblems(List.of(), List.of("계산 중 문제가 발생했습니다. 정확한 원본 위치를 확인하지 못했습니다."));
+            showProblems(List.of(), List.of(text("Calculation failed. The exact source position could not be determined.",
+                    "계산 중 문제가 발생했습니다. 정확한 원본 위치를 확인하지 못했습니다.",
+                    "計算中に問題が発生し、元の位置を特定できませんでした。")));
         }
 
         private void updatePreview() {
@@ -1092,19 +1178,23 @@ public final class ScorebookExportDialog extends JDialog {
             int lastPart = result.partEnd(selectedBook);
             for (int p = firstPart; p < lastPart; p++) {
                 String text = page.partMml().get(p);
-                addPreview("파트 " + (p - firstPart + 1), result.sources().get(p).label() + " · " + text.length() + "자", text, true);
+                addPreview(text("Part ", "파트 ", "パート ") + (p - firstPart + 1), result.sources().get(p).label() + " · " + text.length() + text(" characters", "자", "文字"), text, true);
             }
-            addPreview("전체 MML", "악보 " + (selectedBook + 1) + " · " + page.index() + "장 · 전체 MML 형식", page.mml(selectedBook), true);
-            StringBuilder notes = new StringBuilder("게임의 장 전환에는 짧은 공백이 있습니다. 공백을 줄이려고 음표나 쉼표를 삭제하지 않았습니다.\n");
-            if (page.warnings().isEmpty()) notes.append("\n이 장의 분할점에서 끊긴 긴 음·이음줄은 없습니다.");
+            addPreview(text("Full MML", "전체 MML", "全体MML"), text("Score %d · Page %d · Full MML", "악보 %d · %d장 · 전체 MML 형식", "楽譜%d・%dページ・全体MML形式").formatted(selectedBook + 1, page.index()), page.mml(selectedBook), true);
+            StringBuilder notes = new StringBuilder(text("The game pauses briefly between pages. All notes and rests have been preserved.\n",
+                    "게임의 장 전환에는 짧은 공백이 있습니다. 공백을 줄이려고 음표나 쉼표를 삭제하지 않았습니다.\n",
+                    "ゲームではページ切り替え時に短い間が入ります。音符と休符はすべて保持されています。\n"));
+            if (page.warnings().isEmpty()) notes.append(text("\nNo held notes or slurs were cut at this page boundary.",
+                    "\n이 장의 분할점에서 끊긴 긴 음·이음줄은 없습니다.",
+                    "\nこのページの分割点で途切れた長い音やスラーはありません。"));
             for (var warning : page.warnings()) {
-                notes.append("\n악보 ").append(result.bookIndexForPart(warning.partIndex()) + 1).append(" · 파트 ")
+                notes.append(text("\nScore ", "\n악보 ", "\n楽譜 ")).append(result.bookIndexForPart(warning.partIndex()) + 1).append(text(" · Part ", " · 파트 ", "・パート "))
                         .append(result.partIndexInBook(warning.partIndex()) + 1).append(" · ")
                         .append(musicalPosition(timing, warning.tick())).append('\n')
                         .append(warning.message()).append('\n');
             }
             if (!resultCorrections.isEmpty()) notes.append("\n\n").append(repairDescription(timing, resultCorrections));
-            addPreview("주의", "분할점과 게임 재생", notes.toString(), false);
+            addPreview(text("Warnings", "주의", "注意"), text("Cut points and in-game playback", "분할점과 게임 재생", "分割位置とゲーム内再生"), notes.toString(), false);
             updateButtons();
         }
 
@@ -1118,7 +1208,7 @@ public final class ScorebookExportDialog extends JDialog {
             area.setEditable(false);
             area.setLineWrap(true);
             area.setWrapStyleWord(false);
-            area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+            if (copyable) area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
             area.setCaretPosition(0);
             panel.add(new JScrollPane(area), BorderLayout.CENTER);
             previewTexts.add(copyable ? text : null);
@@ -1132,16 +1222,18 @@ public final class ScorebookExportDialog extends JDialog {
             if (text == null) return;
             try {
                 Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
-                status.setText("선택한 " + preview.getTitleAt(tab) + "을 복사했습니다.");
+                status.setText(text("Copied %s.", "선택한 %s을 복사했습니다.", "「%s」をコピーしました。").formatted(preview.getTitleAt(tab)));
             } catch (IllegalStateException | java.awt.HeadlessException failure) {
-                status.setText("클립보드가 사용 중입니다. 잠시 후 다시 복사해 주세요.");
+                status.setText(text("The clipboard is busy. Try copying again shortly.",
+                        "클립보드가 사용 중입니다. 잠시 후 다시 복사해 주세요.",
+                        "クリップボードを使用中です。しばらくしてから再度コピーしてください。"));
             }
         }
 
         private void chooseExportDirectory() {
             if (busy || result == null || resultOptions == null) return;
             JFileChooser chooser = new JFileChooser();
-            chooser.setDialogTitle("악보집 폴더를 만들 위치 선택");
+            chooser.setDialogTitle(text("Choose where to create the scorebook folder", "악보집 폴더를 만들 위치 선택", "楽譜集フォルダーの保存先を選択"));
             chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
             chooser.setAcceptAllFileFilterUsed(false);
             if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
@@ -1154,7 +1246,7 @@ public final class ScorebookExportDialog extends JDialog {
             ScorebookSplitter.Result exportResult = result;
             ScorebookSplitter.Options options = resultOptions;
             List<ScorebookTimingRepair.Change> corrections = resultCorrections;
-            setBusy(true, "새 폴더에 전체 악보를 저장하고 있습니다…");
+            setBusy(true, text("Saving all scores to a new folder…", "새 폴더에 전체 악보를 저장하고 있습니다…", "新しいフォルダーにすべての楽譜を保存中…"));
             cancel.setEnabled(false);
             new SwingWorker<Path, Void>() {
                 @Override protected Path doInBackground() throws Exception {
@@ -1165,8 +1257,10 @@ public final class ScorebookExportDialog extends JDialog {
                     try {
                         Path output = get();
                         succeeded = true;
-                        status.setText("전체 악보 저장 완료");
-                        details.setText("저장 위치: " + output + "\n사용안내.txt에서 장 순서와 파트 대응을 확인하세요.");
+                        status.setText(text("All scores saved", "전체 악보 저장 완료", "すべての楽譜を保存しました"));
+                        details.setText(text("Saved to: ", "저장 위치: ", "保存先：") + output + text("\nSee Instructions.txt for page order and part assignments.",
+                                "\n사용안내.txt에서 장 순서와 파트 대응을 확인하세요.",
+                                "\n「使い方.txt」でページ順とパートの対応を確認してください。"));
                         details.setCaretPosition(0);
                     } catch (InterruptedException failure) {
                         Thread.currentThread().interrupt();
@@ -1186,15 +1280,17 @@ public final class ScorebookExportDialog extends JDialog {
         }
 
         private void showSaveFailure(Throwable failure) {
-            status.setText("파일 저장을 완료하지 못했습니다.");
-            details.setText(concise(failure) + "\n쓰기 가능한 다른 폴더를 선택해 다시 저장해 주세요.");
+            status.setText(text("Could not finish saving the files.", "파일 저장을 완료하지 못했습니다.", "ファイルを保存できませんでした。"));
+            details.setText(concise(failure) + text("\nChoose another writable folder and try again.",
+                    "\n쓰기 가능한 다른 폴더를 선택해 다시 저장해 주세요.",
+                    "\n別の書き込み可能なフォルダーを選んで再度保存してください。"));
         }
 
         private void setBusy(boolean value, String message) {
             busy = value;
             if (value) {
                 busyStartedNanos = System.nanoTime();
-                busyMessage = message == null ? "작업 중입니다…" : message;
+                busyMessage = message == null ? text("Working…", "작업 중입니다…", "処理中…") : message;
                 updateBusyStatus();
                 elapsedTimer.restart();
             } else {
@@ -1223,7 +1319,7 @@ public final class ScorebookExportDialog extends JDialog {
             // A timer event already queued before stop must never overwrite a completed result.
             if (!busy || busyMessage == null) return;
             long seconds = Math.max(0, (System.nanoTime() - busyStartedNanos) / 1_000_000_000L);
-            status.setText(busyMessage + " · 경과 " + seconds + "초");
+            status.setText(busyMessage + text(" · Elapsed: ", " · 경과 ", "・経過：") + seconds + text(" s", "초", "秒"));
         }
 
         private void updateButtons() {
@@ -1234,7 +1330,7 @@ public final class ScorebookExportDialog extends JDialog {
             save.setEnabled(!busy && result != null && result.success());
             int tab = preview.getSelectedIndex();
             copy.setEnabled(!busy && result != null && tab >= 0 && tab < previewTexts.size() && previewTexts.get(tab) != null);
-            close.setText(busy ? "작업 정리 후 닫기" : "닫기");
+            close.setText(busy ? text("Close after finishing", "작업 정리 후 닫기", "処理終了後に閉じる") : text("Close", "닫기", "閉じる"));
             jump.setEnabled(!busy && (isCutProblem(selectedProblem()) ? navigator != null && navigator.canEditCuts()
                     : navigator != null && hasTarget(selectedProblem())));
             adoptAutomaticCuts.setEnabled(!busy && result != null && result.success() && navigator != null && navigator.canEditCuts());
@@ -1245,7 +1341,9 @@ public final class ScorebookExportDialog extends JDialog {
             if (!busy || !cancel.isEnabled()) return;
             cancelled.set(true);
             cancel.setEnabled(false);
-            busyMessage = "취소 요청을 받았습니다. 진행 중인 계산을 정리하고 있습니다…";
+            busyMessage = text("Canceling. Finishing the current operation…",
+                    "취소 요청을 받았습니다. 진행 중인 계산을 정리하고 있습니다…",
+                    "キャンセル要求を受け付けました。処理を終了しています…");
             updateBusyStatus();
         }
 
@@ -1254,15 +1352,17 @@ public final class ScorebookExportDialog extends JDialog {
             closeRequested = true;
             requestCancel();
             close.setEnabled(false);
-            busyMessage = "작업을 정리한 뒤 창을 닫습니다…";
+            busyMessage = text("This window will close when the current operation finishes…",
+                    "작업을 정리한 뒤 창을 닫습니다…",
+                    "処理が終了するとこの画面を閉じます…");
             updateBusyStatus();
         }
     }
 
     private static final class PartModel extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
-        private static final String[] COLUMNS = {"선택", "트랙", "트랙 이름", "파트", "악기", "음표 수", "배정할 악보", "입력 파트"};
-        private static final String[] PART_NAMES = {"멜로디", "화음 1", "화음 2"};
+        private static final String[] COLUMNS = {text("Select", "선택", "選択"), text("Track", "트랙", "トラック"), text("Track name", "트랙 이름", "トラック名"), text("Part", "파트", "パート"), text("Instrument", "악기", "楽器"), text("Notes", "음표 수", "音符数"), text("Assign to score", "배정할 악보", "割り当て先の楽譜"), text("Input part", "입력 파트", "入力パート")};
+        private static final String[] PART_NAMES = {text("Melody", "멜로디", "メロディー"), text("Harmony 1", "화음 1", "和音1"), text("Harmony 2", "화음 2", "和音2")};
         private final List<ScorebookSplitter.SourcePart> sources = new ArrayList<>();
         private final List<String> tracks = new ArrayList<>();
         private final List<String> instruments = new ArrayList<>();
@@ -1279,12 +1379,12 @@ public final class ScorebookExportDialog extends JDialog {
             int trackIndex = 0;
             for (var track : score.getTrackList()) {
                 String trackName = track.getTrackName();
-                if (trackName == null || trackName.isBlank()) trackName = "이름 없는 트랙";
+                if (trackName == null || trackName.isBlank()) trackName = text("Untitled track", "이름 없는 트랙", "名称未設定のトラック");
                 for (int p = 0; p < Math.min(3, track.getMMLEventList().size()); p++) {
                     int program = track.getProgram();
                     var instrument = MabiDLS.getInstance().getInstByProgram(program);
-                    String instrumentName = instrument == null ? "악기 " + program : instrument.toString();
-                    String label = (trackIndex + 1) + "번 " + trackName + " · " + PART_NAMES[p];
+                    String instrumentName = instrument == null ? text("Instrument ", "악기 ", "楽器 ") + program : instrument.toString();
+                    String label = (trackIndex + 1) + text(". ", "번 ", "番 ") + trackName + " · " + PART_NAMES[p];
                     sources.add(new ScorebookSplitter.SourcePart(trackIndex, p, label, track.getMMLEventAtIndex(p)));
                     tracks.add(trackName);
                     instruments.add(instrumentName);
@@ -1363,16 +1463,24 @@ public final class ScorebookExportDialog extends JDialog {
         }
         String assignmentProblem() {
             int selected = selected().size();
-            if (selected == 0) return "분할할 멜로디·화음 파트를 선택해 주세요.";
-            if (selected > groupCount * 6) return "선택한 " + selected + "파트를 담으려면 악보 수를 " + ((selected + 5) / 6) + "개 이상으로 늘려 주세요.";
+            if (selected == 0) return text("Select melody or harmony parts to split.", "분할할 멜로디·화음 파트를 선택해 주세요.", "分割するメロディーまたは和音パートを選んでください。");
+            if (selected > groupCount * 6) return text("The %d selected parts require at least %d scores.",
+                    "선택한 %d파트를 담으려면 악보 수를 %d개 이상으로 늘려 주세요.",
+                    "選択した%dパートを収めるには楽譜を%d冊以上に増やしてください。").formatted(selected, (selected + 5) / 6);
             int[] counts = new int[groupCount];
             for (int row = 0; row < checked.length; row++) if (checked[row]) {
-                if (assignment[row] < 0 || assignment[row] >= groupCount) return "선택한 모든 파트의 ‘배정할 악보’를 지정해 주세요.";
+                if (assignment[row] < 0 || assignment[row] >= groupCount) return text("Assign every selected part to a score.",
+                        "선택한 모든 파트의 ‘배정할 악보’를 지정해 주세요.",
+                        "選択したすべてのパートに割り当て先の楽譜を指定してください。");
                 counts[assignment[row]]++;
             }
             for (int group = 0; group < groupCount; group++) {
-                if (counts[group] > 6) return "악보 " + (group + 1) + "에 " + counts[group] + "파트가 배정됐습니다. 한 악보에는 최대 6파트를 넣을 수 있습니다.";
-                if (counts[group] == 0) return "악보 " + (group + 1) + "이 비어 있습니다. 파트를 배정하거나 동시 악보 수를 줄여 주세요.";
+                if (counts[group] > 6) return text("Score ", "악보 ", "楽譜 ") + (group + 1) + text(" has ", "에 ", "に") + counts[group] + text(" parts assigned. The limit is 6 per score.",
+                        "파트가 배정됐습니다. 한 악보에는 최대 6파트를 넣을 수 있습니다.",
+                        "パートが割り当てられています。楽譜1冊につき最大6パートです。");
+                if (counts[group] == 0) return text("Score ", "악보 ", "楽譜 ") + (group + 1) + text(" is empty. Assign a part or reduce the number of scores.",
+                        "이 비어 있습니다. 파트를 배정하거나 동시 악보 수를 줄여 주세요.",
+                        "が空です。パートを割り当てるか、楽譜数を減らしてください。");
             }
             return null;
         }
@@ -1389,7 +1497,7 @@ public final class ScorebookExportDialog extends JDialog {
             if (!checked[row]) return "—";
             int index = 0;
             for (int i = 0; i < row; i++) if (checked[i] && assignment[i] == assignment[row]) index++;
-            return "파트 " + (index + 1);
+            return text("Part ", "파트 ", "パート ") + (index + 1);
         }
         List<ScorebookSplitter.SourcePart> selected() {
             List<ScorebookSplitter.SourcePart> values = new ArrayList<>();
@@ -1433,7 +1541,7 @@ public final class ScorebookExportDialog extends JDialog {
 
     private static final class ProblemModel extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
-        private static final String[] COLUMNS = {"원본 트랙", "파트", "오류 구간 (눈금·박)", "수정할 음", "문제"};
+        private static final String[] COLUMNS = {text("Source track", "원본 트랙", "元のトラック"), text("Part", "파트", "パート"), text("Error range (bar · beat)", "오류 구간 (눈금·박)", "エラー範囲（小節・拍）"), text("Note to edit", "수정할 음", "修正する音符"), text("Issue", "문제", "問題")};
         private final MMLScore timing;
         private final List<String> trackNames;
         private List<ScorebookSplitter.Problem> problems = List.of();
@@ -1446,7 +1554,7 @@ public final class ScorebookExportDialog extends JDialog {
         }
         ScorebookSplitter.Problem at(int row) { return problems.get(row); }
         String range(ScorebookSplitter.Problem problem) {
-            if (problem.startTick() < 0) return "위치 확인 필요";
+            if (problem.startTick() < 0) return text("Check position", "위치 확인 필요", "位置を確認");
             return musicalPosition(timing, problem.startTick())
                     + (problem.endTick() > problem.startTick() ? " → " + musicalPosition(timing, problem.endTick()) : "");
         }
@@ -1457,7 +1565,7 @@ public final class ScorebookExportDialog extends JDialog {
             var problem = at(row);
             return switch (column) {
                 case 0 -> problem.trackIndex() >= 0 && problem.trackIndex() < trackNames.size()
-                        ? (problem.trackIndex() + 1) + " · " + trackNames.get(problem.trackIndex()) : "위치 확인 필요";
+                        ? (problem.trackIndex() + 1) + " · " + trackNames.get(problem.trackIndex()) : text("Check position", "위치 확인 필요", "位置を確認");
                 case 1 -> problem.partIndex() >= 0 && problem.partIndex() < 3 ? ScoreValidationDialog.partText(problem.partIndex()) : "—";
                 case 2 -> range(problem);
                 case 3 -> ScoreValidationDialog.noteText(problem.note());
@@ -1468,7 +1576,7 @@ public final class ScorebookExportDialog extends JDialog {
 
     private static final class PageModel extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
-        private static final String[] COLUMNS = {"장", "시작 위치", "끝 위치 (다음 장 시작)", "길이 (틱)", "선택 악보의 파트별 글자 수", "주의"};
+        private static final String[] COLUMNS = {text("Page", "장", "ページ"), text("Start", "시작 위치", "開始位置"), text("End (start of next page)", "끝 위치 (다음 장 시작)", "終了位置（次ページの開始）"), text("Length (ticks)", "길이 (틱)", "長さ（ティック）"), text("Characters per part in selected score", "선택 악보의 파트별 글자 수", "選択楽譜のパート別文字数"), text("Warnings", "주의", "注意")};
         private final MMLScore timing;
         private List<ScorebookSplitter.Page> pages = List.of();
         private int bookIndex;

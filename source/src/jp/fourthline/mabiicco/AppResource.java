@@ -33,7 +33,7 @@ public final class AppResource {
 	}
 
 	public static String getVersionText() {
-		return getManifestValue("MabiIcco-Version");
+		return EyeotccoBrand.VERSION;
 	}
 
 	public static String getAppTitle() {
@@ -74,7 +74,7 @@ public final class AppResource {
 		String value = appText(key, true);
 		// Keep the MMI format attribution while branding application-facing labels.
 		return switch (key) {
-		case "start.title" -> "Eyeotcco · 이엇꼬";
+		case "start.title" -> EyeotccoBrand.TITLE;
 		case "menu.about", "message.modifiedClose", "message.clear_dls" -> value.replace("MabiIcco", "Eyeotcco");
 		default -> value;
 		};

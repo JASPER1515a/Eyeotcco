@@ -59,7 +59,7 @@ public final class Splash extends JDialog implements ISplash {
 			add(progress);
 			progress.setBounds(4, 206, 292, 12);
 			add(version);
-			version.setText("Version: " + AppResource.getVersionText());
+			version.setText(AppLanguage.text("Version: ", "버전: ", "バージョン: ") + AppResource.getVersionText());
 			version.setBounds(160, 60, 120, 14);
 			add(textArea);
 			textArea.setEditable(false);

@@ -4,6 +4,8 @@
 
 package jp.fourthline.mabiicco.ui.editor;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 
 import java.awt.Cursor;
 import java.awt.Frame;
@@ -122,10 +124,10 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		newPopupMenu(AppResource.appText("edit.select_after_all"), ActionDispatcher.SELECT_AFTER_ALL);
 		newPopupMenu(AppResource.appText("edit.select_all_same_pitch"), ActionDispatcher.SELECT_ALL_SAME_PITCH);
 		popupMenu.add(new JSeparator());
-		addSelectedTiesMenu = new JMenuItem("선택한 노트 사이 이음줄 추가");
+		addSelectedTiesMenu = new JMenuItem(text("Add slurs between selected notes", "선택한 노트 사이 이음줄 추가", "選択した音符間にスラーを追加"));
 		addSelectedTiesMenu.addActionListener(event -> editSelectedTiesFromMenu(true));
 		popupMenu.add(addSelectedTiesMenu);
-		removeSelectedTiesMenu = new JMenuItem("선택한 노트 사이 이음줄 해제");
+		removeSelectedTiesMenu = new JMenuItem(text("Remove slurs between selected notes", "선택한 노트 사이 이음줄 해제", "選択した音符間のスラーを解除"));
 		removeSelectedTiesMenu.addActionListener(event -> editSelectedTiesFromMenu(false));
 		popupMenu.add(removeSelectedTiesMenu);
 		popupMenu.add(new JSeparator());
@@ -647,8 +649,8 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	}
 
 	private void showTieLimit(int added, int skipped) {
-		String warning = "음색 한계로 " + skipped + "구간을 건너뛰었습니다.";
-		String message = added > 0 ? "이음줄 " + added + "개 연결 · " + warning : warning;
+		String warning = text("Intervals skipped at timbre boundaries: %d.", "음색 한계로 %d구간을 건너뛰었습니다.", "音色の制限により%d区間をスキップしました。").formatted(skipped);
+		String message = added > 0 ? text("Slurs added: %d · ", "이음줄 %d개 연결 · ", "接続したスラー：%d件・").formatted(added) + warning : warning;
 		showTieMessage(message);
 		tieLimitNotice.showAt(pianoRollView, message);
 	}
@@ -657,13 +659,17 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	private void toggleTieAt(Point point, boolean removeOnly) {
 		if (point.x < 0 || point.y < 0) return;
 		if (MabiDLS.getInstance().getSequencer().isRunning()) {
-			showTieMessage("재생을 멈춘 뒤 Alt+클릭으로 이음줄을 편집하세요.");
+			showTieMessage(text("Stop playback before editing slurs with Alt+click.",
+			        "재생을 멈춘 뒤 Alt+클릭으로 이음줄을 편집하세요.",
+			        "再生を停止してからAlt＋クリックでスラーを編集してください。"));
 			return;
 		}
 		MMLNoteEvent note = pointToNote(point);
 		MMLEventList part = mmlManager.getActiveMMLPart();
 		if (note == null || part == null || note.getNote() < -1) {
-			showTieMessage("현재 파트의 노트를 Alt+클릭하면 다음 노트와 &로 연결합니다.");
+			showTieMessage(text("Alt+click a note in this part to connect it to the next note with &.",
+			        "현재 파트의 노트를 Alt+클릭하면 다음 노트와 &로 연결합니다.",
+			        "現在のパートの音符をAlt＋クリックすると、次の音符に&でつなぎます。"));
 			return;
 		}
 		Set<MMLNoteEvent> selection = selectedNoteIdentities();
@@ -673,11 +679,15 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		}
 		MMLNoteEvent next = part.getTieSuccessor(note);
 		if (removeOnly && !note.isTieToNext() && !note.hasDeferredTieTo(next)) {
-			showTieMessage("이 노트에서 다음 음으로 이어지는 & 이음줄이 없습니다.");
+			showTieMessage(text("This note has no & connection to the next note.",
+			        "이 노트에서 다음 음으로 이어지는 & 이음줄이 없습니다.",
+			        "この音符から次の音符への&接続がありません。"));
 			return;
 		}
 		if (!note.isTieToNext() && next == null) {
-			showTieMessage("바로 이어지는 다음 노트가 없습니다. 마지막 음이나 쉼표를 건너뛰는 연결은 만들지 않습니다.");
+			showTieMessage(text("No adjacent note follows. A connection cannot cross a rest or the end of the part.",
+			        "바로 이어지는 다음 노트가 없습니다. 마지막 음이나 쉼표를 건너뛰는 연결은 만들지 않습니다.",
+			        "隣接する次の音符がありません。休符をまたいだり、末尾の音符からつなぐことはできません。"));
 			return;
 		}
 		boolean enabled = !removeOnly && !note.isTieToNext();
@@ -695,10 +705,12 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		mmlManager.generateActiveTrack();
 		if (editObserver != null) editObserver.notifyUpdateEditState();
 		if (!enabled) {
-			showTieMessage("& 이음줄을 해제했습니다.");
+			showTieMessage(text("Removed the & connection.", "& 이음줄을 해제했습니다.", "&接続を解除しました。"));
 
 		} else {
-			showTieMessage("& 이음줄을 추가했습니다. 같은 노트를 Alt+클릭하면 해제합니다.");
+			showTieMessage(text("Added the & connection. Alt+click the same note to remove it.",
+			        "& 이음줄을 추가했습니다. 같은 노트를 Alt+클릭하면 해제합니다.",
+			        "&接続を追加しました。同じ音符をAlt＋クリックすると解除できます。"));
 		}
 	}
 
@@ -711,7 +723,9 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	void showPitchUpdate(TiePitchUpdate result) {
 		if (result.blocked > 0) showTieLimit(result.restored, result.blocked);
-		else if (result.restored > 0) showTieMessage("음색 한계가 풀려 이음줄 " + result.restored + "개를 연결했습니다.");
+		else if (result.restored > 0) showTieMessage(text("Slurs restored after resolving timbre limits: %d.",
+		        "음색 한계가 풀려 이음줄 %d개를 연결했습니다.",
+		        "音色の制限が外れ、スラー%d件を再接続しました。").formatted(result.restored));
 		pianoRollView.repaint();
 	}
 
@@ -731,7 +745,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	/** Add and remove operate only on endpoint pairs inside the selection. */
 	private void editSelectedTies(MMLEventList part, Set<MMLNoteEvent> selection, boolean enabled) {
 		if (MabiDLS.getInstance().getSequencer().isRunning()) {
-			showTieMessage("재생을 멈춘 뒤 이음줄을 편집하세요.");
+			showTieMessage(text("Stop playback before editing slurs.", "재생을 멈춘 뒤 이음줄을 편집하세요.", "再生を停止してからスラーを編集してください。"));
 			return;
 		}
 		List<MMLNoteEvent> notes = part.getMMLNoteEventList();
@@ -761,7 +775,9 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 			}
 		}
 		if (eligible == 0) {
-			showTieMessage("선택한 노트 중 바로 맞닿은 두 음이 없습니다. 쉼표나 선택하지 않은 노트는 건너뛰지 않습니다.");
+			showTieMessage(text("No selected notes are adjacent. Connections cannot skip a rest or an unselected note.",
+			        "선택한 노트 중 바로 맞닿은 두 음이 없습니다. 쉼표나 선택하지 않은 노트는 건너뛰지 않습니다.",
+			        "選択した音符に隣り合う2音がありません。休符や未選択の音符を飛び越えてつなぐことはできません。"));
 			return;
 		}
 		if (changed == 0 && skipped > 0) {
@@ -770,13 +786,17 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 			return;
 		}
 		if (changed == 0) {
-			showTieMessage(enabled ? "선택한 노트 사이는 이미 모두 &로 연결되어 있습니다." : "선택한 노트 사이에 해제할 & 이음줄이 없습니다.");
+			showTieMessage(enabled ? text("All adjacent selected notes are already connected with &.",
+			        "선택한 노트 사이는 이미 모두 &로 연결되어 있습니다.",
+			        "選択された隣接音符はすでにすべて&で接続されています。") : text("There are no & connections to remove between the selected notes.",
+			        "선택한 노트 사이에 해제할 & 이음줄이 없습니다.",
+			        "選択した音符間に解除できる&接続がありません。"));
 			return;
 		}
 		mmlManager.generateActiveTrack();
 		if (editObserver != null) editObserver.notifyUpdateEditState();
 		if (skipped > 0) showTieLimit(changed, skipped);
-		else showTieMessage("선택한 노트 사이의 & 이음줄 " + changed + (enabled ? "개를 추가했습니다." : "개를 해제했습니다."));
+		else showTieMessage(text("& connections between selected notes: ", "선택한 노트 사이의 & 이음줄 ", "選択した音符間の&接続を") + changed + (enabled ? text(" added.", "개를 추가했습니다.", "件追加しました。") : text(" removed.", "개를 해제했습니다.", "件解除しました。")));
 	}
 
 	private void updateTieMenuState() {

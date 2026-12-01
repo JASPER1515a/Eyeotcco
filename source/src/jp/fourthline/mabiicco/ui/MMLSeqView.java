@@ -4,6 +4,8 @@
 
 package jp.fourthline.mabiicco.ui;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import javax.sound.midi.Sequencer;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -275,6 +277,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	public void addMMLTrack(MMLTrack newTrack) {
 		if (newTrack == null) {
 			newTrack = new MMLTrack();
+			newTrack.setProgram(MabiDLS.getInstance().defaultTrackProgram());
 			newTrack.setTrackName( getNewTrackName() );
 		}
 
@@ -895,15 +898,15 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		scorebookCutToolbar = new JPanel(new BorderLayout(8, 0));
 		scorebookCutToolbar.setBorder(BorderFactory.createEmptyBorder(5, 8, 5, 8));
 		JPanel caption = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-		caption.add(new JLabel("악보 자르기"));
+		caption.add(new JLabel(text("Cut score", "악보 자르기", "楽譜をカット")));
 		scorebookCutCount = new JLabel(); caption.add(scorebookCutCount);
-		caption.add(new JLabel("클릭: 추가·해제 · 드래그: 구간 선택"));
+		caption.add(new JLabel(text("Click to add or remove · Drag to select a range", "클릭: 추가·해제 · 드래그: 구간 선택", "クリックで追加・解除、ドラッグで範囲選択")));
 		scorebookCutToolbar.add(caption, BorderLayout.CENTER);
 		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
-		scorebookCutUndo = new JButton("되돌리기");
-		scorebookCutDone = new JButton("분할하기");
-		scorebookCutClose = new JButton("닫기");
-		scorebookCutRemoveInvalid = new JButton("범위 밖 선 지우기");
+		scorebookCutUndo = new JButton(text("Undo", "되돌리기", "元に戻す"));
+		scorebookCutDone = new JButton(text("Split", "분할하기", "分割する"));
+		scorebookCutClose = new JButton(text("Close", "닫기", "閉じる"));
+		scorebookCutRemoveInvalid = new JButton(text("Clear out-of-range cuts", "범위 밖 선 지우기", "範囲外の分割線を削除"));
 		scorebookCutRemoveInvalid.setVisible(false);
 		buttons.add(scorebookCutRemoveInvalid); buttons.add(scorebookCutUndo); buttons.add(scorebookCutDone); buttons.add(scorebookCutClose);
 		scorebookCutToolbar.add(buttons, BorderLayout.EAST);
@@ -947,7 +950,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		scorebookCutRemoveInvalid.setEnabled(enabled);
 		scorebookCutDone.setEnabled(enabled);
 		int count = scorebookCutBar.cuts().size();
-		scorebookCutCount.setText(count + "곳 · " + (count + 1) + "장");
+		scorebookCutCount.setText(text("Cuts: %d · Pages: %d", "%d곳 · %d장", "%dか所・%dページ").formatted(count, count + 1));
 		scorebookColumnHeader.revalidate(); scorebookCutBar.repaint();
 	}
 

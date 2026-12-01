@@ -1,47 +1,60 @@
 package jp.fourthline.mabiicco.midi;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
- * Sample/timbre boundaries transcribed from the user's measured game report.
- * These are not verified '&' octave transitions and are not local DLS zones.
- * Neither playback nor score generation is changed by this read-only model.
+ * In-game timbre boundaries used for slur editing. The source report and
+ * subsequent player confirmations are tracked separately from pitch measurements.
  */
 public final class GameInstrumentBoundaries {
-    public enum EvidenceKind { UNKNOWN, REPORTED_SAMPLE_TIMBRE }
+    public enum EvidenceKind { UNKNOWN, REPORTED_SAMPLE_TIMBRE, REPORTED_AND_USER_CONFIRMED }
 
     public static final class Profile {
         private final String instrumentKey;
         private final String displayName;
-        private final int[] midiBoundaries;
+        private final int[] reportMidiBoundaries;
         private final int[] mmlBoundaries;
         private final EvidenceKind evidenceKind;
 
-        private Profile(String instrumentKey, String displayName, int... midiBoundaries) {
+        private Profile(String instrumentKey, String displayName, int... reportMidi) {
+            this(instrumentKey, displayName, reportMidi, new int[0]);
+        }
+
+        private Profile(String instrumentKey, String displayName, int[] reportMidi, int[] confirmedMidi) {
             this.instrumentKey = instrumentKey;
             this.displayName = displayName;
-            this.midiBoundaries = midiBoundaries.clone();
-            this.mmlBoundaries = new int[midiBoundaries.length];
-            for (int index = 0; index < midiBoundaries.length; index++) {
-                int midi = midiBoundaries[index];
+            this.reportMidiBoundaries = reportMidi.clone();
+            for (int index = 0; index < reportMidi.length; index++) {
+                int midi = reportMidi[index];
                 if (midi < REPORT_MIN_MIDI || midi > REPORT_MAX_MIDI
-                        || (index > 0 && midi <= midiBoundaries[index - 1]))
+                        || (index > 0 && midi <= reportMidi[index - 1]))
                     throw new IllegalArgumentException("Report boundaries must increase within MIDI 28..100");
-                this.mmlBoundaries[index] = midi - 12;
             }
-            this.evidenceKind = midiBoundaries.length == 0 ? EvidenceKind.UNKNOWN : EvidenceKind.REPORTED_SAMPLE_TIMBRE;
+            this.mmlBoundaries = IntStream.concat(Arrays.stream(reportMidi), Arrays.stream(confirmedMidi))
+                    .map(midi -> midi - 12).distinct().sorted().toArray();
+            this.evidenceKind = confirmedMidi.length > 0 ? EvidenceKind.REPORTED_AND_USER_CONFIRMED
+                    : reportMidi.length > 0 ? EvidenceKind.REPORTED_SAMPLE_TIMBRE : EvidenceKind.UNKNOWN;
         }
 
         public boolean hasDefinition() { return evidenceKind != EvidenceKind.UNKNOWN; }
         public String instrumentKey() { return instrumentKey; }
         public String displayName() { return displayName; }
-        public int[] reportMidiBoundaries() { return midiBoundaries.clone(); }
-        /** MML note number, exactly the report's MIDI note number minus twelve. */
+        public int[] reportMidiBoundaries() { return reportMidiBoundaries.clone(); }
+        /** All effective boundaries, expressed as the first MML note of the upper zone. */
         public int[] mmlBoundaries() { return mmlBoundaries.clone(); }
+        /** True for a player-confirmed boundary added to the original report. */
+        public boolean isUserConfirmedBoundary(int mmlNote) {
+            return Arrays.binarySearch(mmlBoundaries, mmlNote) >= 0
+                    && Arrays.binarySearch(reportMidiBoundaries, mmlNote + 12) < 0;
+        }
         public EvidenceKind evidenceKind() { return evidenceKind; }
         public String sourceTitle() { return hasDefinition() ? SOURCE_TITLE : ""; }
         public String sourceAuthor() { return hasDefinition() ? SOURCE_AUTHOR : ""; }
@@ -62,27 +75,27 @@ public final class GameInstrumentBoundaries {
 
     private static final int REPORT_MIN_MIDI = 28;
     private static final int REPORT_MAX_MIDI = 100;
-    private static final String SOURCE_TITLE = "음색 경계 실측 보고서";
+    private static final String SOURCE_TITLE = text("Timbre Boundary Measurement Report", "음색 경계 실측 보고서", "音色境界の実測レポート");
     private static final String SOURCE_AUTHOR = "EarlGreyPie";
     private static final LocalDate SOURCE_DATE = LocalDate.of(2026, 11, 1);
     private static final String SOURCE_SHA256 = "bb32cb7e54cb211a65547a3b1c519bbc9223090889f06a899a19a966cac80d50";
-    private static final Profile UNKNOWN = new Profile("unknown", "미확인");
+    private static final Profile UNKNOWN = new Profile("unknown", text("Unknown", "미확인", "未確認"));
     // The report groups instruments with the same boundaries. Keep separate
     // profiles so the chosen instrument and its evidence remain unambiguous.
     private static final List<Profile> PROFILES = List.of(
-            new Profile("piano", "피아노", 52, 64, 77, 89),
-            new Profile("lute", "류트", 52, 64, 77),
-            new Profile("mandolin", "만돌린", 52, 64, 77),
-            new Profile("harp", "하프", 52, 64, 77, 89),
-            new Profile("folk-guitar", "포크 기타", 52, 64, 77, 89),
-            new Profile("harmonica", "하모니카", 52, 64, 77, 89),
-            new Profile("phonograph", "축음기", 52, 65, 79, 89),
-            new Profile("violin", "바이올린", 60, 66, 73),
-            new Profile("flute", "플루트", 75, 87),
-            new Profile("chalumeau", "샬루모", 55, 69, 82),
-            new Profile("xylophone", "실로폰", 52, 65, 79),
-            new Profile("music-box", "오르골", 52, 65, 79, 89),
-            new Profile("cat-harmonica", "고양이 하모니카", 79, 83));
+            new Profile("piano", text("Piano", "피아노", "ピアノ"), 52, 64, 77, 89),
+            new Profile("lute", text("Lute", "류트", "リュート"), 52, 64, 77),
+            new Profile("mandolin", text("Mandolin", "만돌린", "マンドリン"), 52, 64, 77),
+            new Profile("harp", text("Harp", "하프", "ハープ"), 52, 64, 77, 89),
+            new Profile("folk-guitar", text("Folk guitar", "포크 기타", "フォークギター"), 52, 64, 77, 89),
+            new Profile("harmonica", text("Harmonica", "하모니카", "ハーモニカ"), 52, 64, 77, 89),
+            new Profile("phonograph", text("Gramophone", "축음기", "蓄音機"), 52, 65, 79, 89),
+            new Profile("violin", text("Violin", "바이올린", "バイオリン"), 60, 66, 73),
+            new Profile("flute", text("Flute", "플루트", "フルート"), new int[] {75, 87}, new int[] {60}),
+            new Profile("chalumeau", text("Chalumeau", "샬루모", "シャリュモー"), 55, 69, 82),
+            new Profile("xylophone", text("Xylophone", "실로폰", "シロフォン"), 52, 65, 79),
+            new Profile("music-box", text("Music box", "오르골", "オルゴール"), 52, 65, 79, 89),
+            new Profile("cat-harmonica", text("Nyanmonica", "고양이 하모니카", "にゃんハーモニカ"), 79, 83));
     private static final Map<String, Profile> BY_KEY = PROFILES.stream()
             .collect(Collectors.toUnmodifiableMap(Profile::instrumentKey, Function.identity()));
     // Original nine mappings: source/properties/instrument.properties (bank 2).
@@ -101,7 +114,7 @@ public final class GameInstrumentBoundaries {
         if (instrument == null) return UNKNOWN;
         Profile mobile = forProgram(instrument.getProgram());
         if (mobile.hasDefinition()) return mobile;
-        // User-confirmed aliases in the older Harmonic pack. These occupy PC
+        // Verified aliases in a legacy soundbank. These occupy PC
         // slots in the editor, so program numbers or translated labels alone
         // must not assign these boundaries to unrelated PC instruments.
         var raw = instrument.getInstrument();

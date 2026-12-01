@@ -35,6 +35,7 @@ import jp.fourthline.mmlTools.core.ResourceLoader;
 
 public final class MabiIccoProperties {
 	private final PreloadedProperties properties = new PreloadedProperties();
+	public final Property<String> language = new StringProperty(AppLanguage.PROPERTY, AppLanguage.SYSTEM.code);
 
 	private static final MabiIccoProperties instance = new MabiIccoProperties();
 	private final static String CONFIG_FILE = ".mabiicco.config";
@@ -44,7 +45,11 @@ public final class MabiIccoProperties {
 	private static final String RECENT_FILE = "app.recent_file";
 
 	/** DLSファイル */
-	private final StringProperty dls_file = new StringProperty("app.dls_file", AppResource.appText("default.dls_file"));
+	private static final String BUNDLED_DLS = "@bundled-soundbank";
+	private final String installedDlsPath = System.getProperty("eyeotcco.soundpack");
+	private final String bundledDlsPath = System.getProperty("eyeotcco.bundledSoundbank");
+	private final StringProperty dls_file = new StringProperty("app.dls_file", installedDlsPath == null && bundledDlsPath == null
+			? AppResource.appText("default.dls_file") : BUNDLED_DLS);
 
 	/** ウィンドウ最大化 */
 	public final Property<Boolean> windowMaximize = new BooleanProperty("window.maximize", false);
@@ -144,7 +149,25 @@ public final class MabiIccoProperties {
 	public final Property<OverlapMode> overlapMode = new FixedProperty<>(OverlapMode.ALL);
 
 	/** 内蔵音源を使用する */
-	public final Property<Boolean> useDefaultSoundBank = new BooleanProperty("function.use_default_soundbank", false);
+	public final Property<Boolean> useDefaultSoundBank = new BooleanProperty("function.use_default_soundbank", false) {
+		@Override
+		public Boolean get() {
+			if (installedDlsPath != null && soundEnv.get() == SoundEnv.MABINOGI
+					&& !properties.containsKey("eyeotcco.soundbank.explicitMode")) {
+				String saved = properties.getProperty("app.dls_file");
+				if (isAutomaticDls(saved) && automaticDlsFiles(saved).isEmpty()) return true;
+				// 1.4.1 saved an empty list when no game DLS loaded, then persisted its GM fallback.
+				if ("".equals(saved) && currentPack() != null) return false;
+			}
+			return super.get();
+		}
+
+		@Override
+		public void set(Boolean value) {
+			if (installedDlsPath != null) properties.setProperty("eyeotcco.soundbank.explicitMode", "true");
+			super.set(value);
+		}
+	};
 
 	/** テンポ削除時にもTick変換のダイアログ表示をする */
 	public final Property<Boolean> enableTempoDeleteWithConvert = new BooleanProperty("function.tempoDeleteWithConvert", false);
@@ -185,18 +208,66 @@ public final class MabiIccoProperties {
 	}
 
 	public List<File> getDlsFile() {
-		return convertDLSList(dls_file.get());
+		String saved = dls_file.get();
+		if (installedDlsPath != null && soundEnv.get() == SoundEnv.MABINOGI && isAutomaticDls(saved)) {
+			return automaticDlsFiles(saved);
+		}
+		return convertDLSList(saved);
 	}
 
 	public List<File> getDlsDefaultFile() {
+		if (installedDlsPath != null && soundEnv.get() == SoundEnv.MABINOGI) return automaticDlsFiles(null);
 		return convertDLSList(dls_file.getDefault());
 	}
 
+	private List<File> automaticDlsFiles(String saved) {
+		File pack = currentPack();
+		if (pack != null) return List.of(pack);
+		if (!System.getProperty("os.name", "").startsWith("Windows")) return List.of();
+		String paths = saved != null && saved.regionMatches(true, 0, "Nexon\\", 0, 6)
+				? saved : AppResource.appText("default.dls_file");
+		return new DLSLoader(convertDLSList(paths)).getFileList();
+	}
+
+	private boolean isAutomaticDls(String saved) {
+		if (saved == null || saved.isEmpty() || BUNDLED_DLS.equals(saved) || isPackPath(saved)) return true;
+		// Some older profiles stored the untranslated, drive-relative Nexon defaults.
+		// Absolute paths and custom or mixed lists remain an explicit selection.
+		for (String entry : saved.split(",", -1)) {
+			if (!entry.matches("(?i)Nexon\\\\(?:Library\\\\mabinogi\\\\appdata|Mabinogi)\\\\mp3\\\\MSXspirit0[1-5]\\.dls")) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private File currentPack() {
+		if (installedDlsPath != null && new File(installedDlsPath).isFile()) return new File(installedDlsPath);
+		if (bundledDlsPath != null && new File(bundledDlsPath).isFile()) return new File(bundledDlsPath);
+		return null;
+	}
+
+	private boolean isPackPath(String path) {
+		if (path.equals(installedDlsPath) || path.equals(bundledDlsPath)) return true;
+		try {
+			var file = new File(path).toPath().toAbsolutePath().normalize();
+			return (installedDlsPath != null && file.equals(new File(installedDlsPath).toPath().toAbsolutePath().normalize()))
+					|| (bundledDlsPath != null && file.equals(new File(bundledDlsPath).toPath().toAbsolutePath().normalize()));
+		} catch (java.nio.file.InvalidPathException e) {
+			return false;
+		}
+	}
+
 	private List<File> convertDLSList(String str) {
+		// A legacy editor or standalone installer can store the full pack path, including commas.
+		if (isPackPath(str)) str = BUNDLED_DLS;
 		String[] filenames = str.split(",", DLSLoader.DLS_LOAD_LIMIT);
 		ArrayList<File> fileArray = new ArrayList<>();
 		for (String filename : filenames) {
-			if (filename.toLowerCase().endsWith(".dls")) {
+			if (BUNDLED_DLS.equals(filename) || isPackPath(filename)) {
+				File pack = currentPack();
+				if (pack != null) fileArray.add(pack);
+			} else if (filename.toLowerCase().endsWith(".dls")) {
 				fileArray.add(new File(filename));
 			}
 		}
@@ -208,7 +279,8 @@ public final class MabiIccoProperties {
 			StringBuilder sb = new StringBuilder();
 			if (fileArray.size() > 0) {
 				for (File file : fileArray) {
-					sb.append(file.getPath()).append(',');
+					// The app can be renamed, relocated, or installed in a path containing commas.
+					sb.append(isPackPath(file.getPath()) ? BUNDLED_DLS : file.getPath()).append(',');
 				}
 				sb.deleteCharAt(sb.length()-1);
 			}
@@ -358,7 +430,7 @@ public final class MabiIccoProperties {
 		}
 	}
 
-	private final class BooleanProperty extends AbstractProperty<Boolean> {
+	private class BooleanProperty extends AbstractProperty<Boolean> {
 		private BooleanProperty(String name, boolean defaultValue) {
 			super(name, defaultValue, null);
 		}

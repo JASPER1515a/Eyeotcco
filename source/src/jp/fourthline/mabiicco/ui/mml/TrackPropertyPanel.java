@@ -4,6 +4,8 @@
 
 package jp.fourthline.mabiicco.ui.mml;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Frame;
@@ -103,7 +105,7 @@ public final class TrackPropertyPanel extends JPanel {
 		// Volume
 		volumeSpinner.setBounds(180, 80, 60, 23);
 		add(volumeSpinner);
-		JButton volumeResetButton = new JButton("reset");
+		JButton volumeResetButton = new JButton(text("Reset", "초기화", "リセット"));
 		volumeResetButton.setFocusable(false);
 		volumeResetButton.addActionListener(t -> volumeSpinner.setValue(MMLTrack.INITIAL_VOLUME));
 		volumeResetButton.setBounds(260, 82, 60, 18);

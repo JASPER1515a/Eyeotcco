@@ -313,7 +313,10 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 
 		disableAction = true;
 		InstClass inst = MabiDLS.getInstance().getInstByProgram(program);
-		if (inst != null) {
+		if (inst != null && inst.isMissingPreview()) {
+			// The selected entry preserves the score without adding an unplayable preset to the menu.
+			comboBox.getModel().setSelectedItem(inst);
+		} else if (inst != null) {
 			comboBox.setSelectedItem(inst);
 		} else {
 			comboBox.setSelectedIndex(0);
@@ -322,7 +325,11 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 		}
 
 		InstClass songInst = convertInstBySongProgram(inst, songProgram);
-		songComboBox.setSelectedItem(songInst);
+		if (songInst.isMissingPreview()) {
+			songComboBox.getModel().setSelectedItem(songInst);
+		} else {
+			songComboBox.setSelectedItem(songInst);
+		}
 		track.setSongProgram(songInst.getProgram());
 		disableAction = false;
 

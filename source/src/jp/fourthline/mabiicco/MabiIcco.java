@@ -125,6 +125,9 @@ public final class MabiIcco {
 	private void startOpen(ActionDispatcher dispatcher, String s) {
 		File f = new File(s);
 		if (!f.exists()) {
+			if (!System.getProperty("os.name", "").startsWith("Windows")) {
+				return;
+			}
 			String[] arg = LauncherSupport.getCommandLineArgs(args.length);
 			if ( (arg == null) || (arg.length == 0) ) {
 				return;
@@ -185,7 +188,8 @@ public final class MabiIcco {
 				var newV = progressStep * t + initialProgress;
 				splash.updateProgress("", (int)newV);
 			});
-			if (!dlsFiles.equals(actList)) {
+			// A temporarily unavailable pack or custom DLS should remain selected after restarting.
+			if (!dlsFiles.equals(actList) && dlsFiles.size() == actList.size()) {
 				System.out.println("Update DLS file list:");
 				System.out.println(" > " + dlsFiles);
 				System.out.println(" > " + actList);

@@ -10,10 +10,9 @@ import subprocess
 import tempfile
 import zipfile
 
-import build_installer as installer
-
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = installer.PRODUCT_VERSION
+VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
+RELEASE_SERIES = ".".join(VERSION.split(".")[:2])
 ECJ_SHA256 = "29f6d3918ee02db4400c103bc25dd90a22491c3a395867d9393070cb96a7dd29"
 
 
@@ -40,13 +39,16 @@ def compile_editor(args, stage, work):
                "--add-exports", "java.desktop/sun.swing=ALL-UNNAMED"]
     response = work / "sources.txt"
     response.write_text("\n".join('"' + Path(name).as_posix() + '"' for name in changed), encoding="utf-8")
-    compiler = [args.java, "-jar", str(args.compiler), "-17", "-nowarn", "-encoding", "UTF-8", *exports]
+    compiler = [args.java, "-Dfile.encoding=UTF-8", "-jar", str(args.compiler), "-17", "-nowarn", "-encoding", "UTF-8", *exports]
     subprocess.run([*compiler, "-cp", cp, "-d", str(classes), "@" + str(response)], check=True)
     shutil.copytree(ROOT / "eyeotcco/resources", classes, dirs_exist_ok=True)
+    # ResourceLoader finds translations under /resources in the first classpath JAR.
+    shutil.copytree(source / "properties", classes / "resources", dirs_exist_ok=True)
     manifest = classes / "META-INF/MANIFEST.MF"
     manifest.parent.mkdir(exist_ok=True)
     manifest.write_bytes(("Manifest-Version: 1.0\r\nMain-Class: jp.fourthline.mabiicco.tie.TieLauncher\r\n"
-                          "MabiIcco-Version: Eyeotcco Beta " + VERSION + "\r\nImplementation-Title: Eyeotcco\r\n"
+                          "MabiIcco-Version: Eyeotcco " + RELEASE_SERIES + " Beta\r\n"
+                          "Specification-Version: " + RELEASE_SERIES + "\r\nImplementation-Title: Eyeotcco\r\n"
                           "Implementation-Version: " + VERSION + "\r\nBase-MabiIcco-Version: 1.5.12\r\n\r\n").encode())
     editor = app / "Eyeotcco.jar"
     with zipfile.ZipFile(editor, "w", zipfile.ZIP_DEFLATED) as out:
@@ -56,16 +58,25 @@ def compile_editor(args, stage, work):
     tests = work / "tests"
     tests.mkdir()
     test_cp = str(editor) + os.pathsep + cp
-    test_source = ROOT / "tests/TieMultiSelectRegression.java"
-    subprocess.run([*compiler, "-cp", test_cp, "-d", str(tests), str(test_source)], check=True)
+    regression_tests = {
+        "TieMultiSelectRegression.java": "TieMultiSelectRegression",
+        "MobileFluteGainRegression.java": "MobileFluteGainRegression",
+        "SoundpackSelectionRegression.java": "SoundpackSelectionRegression",
+        "LanguageRegression.java": "jp.fourthline.mabiicco.ui.LanguageRegression",
+    }
+    subprocess.run([*compiler, "-cp", test_cp, "-d", str(tests),
+                    *(str(ROOT / "tests" / name) for name in regression_tests)], check=True)
     test_home = work / "test-home"
     test_home.mkdir()
-    subprocess.run([args.java, "-Duser.home=" + str(test_home), *exports,
-                    "-cp", str(tests) + os.pathsep + test_cp, "TieMultiSelectRegression"], check=True)
+    for main_class in regression_tests.values():
+        subprocess.run([args.java, "-Duser.home=" + str(test_home), *exports,
+                        "-cp", str(tests) + os.pathsep + test_cp, main_class], check=True)
     return editor
 
 
 def build(args):
+    import build_installer as installer
+
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="eyeotcco-") as temp:
         work = Path(temp)
@@ -119,7 +130,7 @@ def build(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, required=True)
-    parser.add_argument("--compiler", type=Path, required=True)
+    parser.add_argument("--compiler", type=Path, required=True, help="Eclipse ECJ 3.42.0 JAR")
     parser.add_argument("--java", default="java")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--signing-key", type=Path)

@@ -1,0 +1,109 @@
+package jp.fourthline.mabiicco.ui;
+
+import java.awt.Font;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import jp.fourthline.mabiicco.ActionDispatcher;
+import jp.fourthline.mabiicco.AppLanguage;
+import jp.fourthline.mabiicco.AppResource;
+import jp.fourthline.mabiicco.MabiIccoProperties;
+import jp.fourthline.mabiicco.Laf;
+import jp.fourthline.mabiicco.tie.EyeotccoBrand;
+import jp.fourthline.mmlTools.core.ResourceLoader;
+
+public final class LanguageRegression {
+    private static void equal(Object expected, Object actual) {
+        if (!Objects.equals(expected, actual)) throw new AssertionError(expected + " != " + actual);
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length == 3) {
+            check(args[0], args[1], args[2]);
+            return;
+        }
+        Path home = Files.createTempDirectory("eyeotcco-language-");
+        try {
+            run(home, "en", "en", "auto", "ja"); // fresh English install; select Japanese
+            run(home, "en", "ja", "ja", "ko");   // restart; select Korean
+            run(home, "ja", "ko", "ko", "auto"); // manual Korean persists after an OS change
+            run(home, "ja", "ja", "auto", "auto");
+            run(home, "ko", "ko", "auto", "auto");
+            run(home, "de", "en", "auto", "en"); // unsupported display language
+            run(home, "ko", "en", "en", "auto");
+        } finally {
+            try (var files = Files.walk(home)) {
+                for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
+            }
+        }
+        System.out.println("Language selection, persisted overrides, resources and font coverage passed.");
+    }
+
+    private static void run(Path home, String display, String active, String saved, String next) throws Exception {
+        String javaName = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+        Path java = Path.of(System.getProperty("java.home"), "bin", javaName);
+        int result = new ProcessBuilder(java.toString(), "-Djava.awt.headless=true",
+                "-Duser.home=" + home, "-Duser.language=en", "-Duser.language.display=" + display,
+                "--add-exports", "java.desktop/com.sun.media.sound=ALL-UNNAMED",
+                "--add-exports", "java.desktop/sun.swing=ALL-UNNAMED",
+                "-cp", System.getProperty("java.class.path"), LanguageRegression.class.getName(),
+                active, saved, next).inheritIO().start().waitFor();
+        equal(0, result);
+    }
+
+    private static void check(String expected, String saved, String next) throws Exception {
+        AppLanguage.initialize(Path.of(System.getProperty("user.home"), ".mabiicco.config"));
+        equal(expected, Locale.getDefault().getLanguage());
+        equal(expected, JComponent.getDefaultLocale().getLanguage());
+        String series = EyeotccoBrand.class.getPackage().getSpecificationVersion();
+        if (series == null) throw new AssertionError("Missing release series in packaged editor");
+        String version = series + " " + switch (expected) {
+            case "ko" -> "베타";
+            case "ja" -> "ベータ";
+            default -> "Beta";
+        };
+        equal(version, AppResource.getVersionText());
+        if (!AppResource.getAppTitle().endsWith(" | " + version)) throw new AssertionError(AppResource.getAppTitle());
+        String[] labels = switch (expected) {
+            case "ko" -> new String[] {"파일", "류트,N", "연습", "언어"};
+            case "ja" -> new String[] {"ファイル", "リュート,N", "練習", "言語"};
+            default -> new String[] {"File", "Lute,N", "Practice", "Language"};
+        };
+        equal(labels[0], AppResource.appText("menu.file"));
+        equal(labels[1], ResourceBundle.getBundle("instrument", new ResourceLoader()).getString("0"));
+        String rank = ResourceBundle.getBundle("rank", new ResourceLoader()).getString("RANK_t");
+        equal(labels[2], rank.substring(rank.lastIndexOf(',') + 1).strip());
+        SwingUtilities.invokeAndWait(() -> {
+            Laf.LIGHT.update();
+            equal(-1, UIManager.getFont("Button.font").canDisplayUpTo(labels[3]));
+            var preference = MabiIccoProperties.getInstance().language;
+            equal(saved, preference.get());
+            var command = new AtomicReference<String>();
+            var menu = MainFrame.createLanguageMenu(preference, e -> command.set(e.getActionCommand()));
+            equal(labels[3], menu.getText());
+            for (AppLanguage choice : AppLanguage.values()) {
+                var item = menu.getItem(choice.ordinal());
+                equal(-1, item.getFont().canDisplayUpTo(item.getText()));
+                equal(choice.code.equals(saved), item.isSelected());
+            }
+            menu.getItem(AppLanguage.fromCode(next).ordinal()).doClick(0);
+            equal(next, preference.get());
+            equal(saved.equals(next) ? null : ActionDispatcher.SHOW_RESTART_DIALOG, command.get());
+        });
+        for (String[] fallback : new String[][] {
+                {"NotoSansKR-VF.ttf", "한국어 악보집"}, {"NotoSansJP-Regular.otf", "日本語 楽譜集を分割"}
+        }) {
+            try (InputStream in = AppLanguage.class.getResourceAsStream("/eyeotcco/fonts/" + fallback[0])) {
+                equal(-1, Font.createFont(Font.TRUETYPE_FONT, in).canDisplayUpTo(fallback[1]));
+            }
+        }
+    }
+}

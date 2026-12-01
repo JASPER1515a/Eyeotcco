@@ -4,6 +4,8 @@
 
 package jp.fourthline.mabiicco.ui.mml;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Frame;
@@ -94,8 +96,10 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 
 		errDetailButton.setMargin(new Insets(5, 10, 5, 10));
 		buttonPanel.add(errDetailButton);
-		errDetailButton.setText("오류 위치 보기");
-		errDetailButton.setToolTipText("현재 선택한 파트의 내보내기 오류와 위치를 확인합니다.");
+		errDetailButton.setText(text("Show error location", "오류 위치 보기", "エラー位置を表示"));
+		errDetailButton.setToolTipText(text("Show export errors and their locations in the selected part.",
+		        "현재 선택한 파트의 내보내기 오류와 위치를 확인합니다.",
+		        "選択したパートの書き出しエラーと位置を表示します。"));
 		errDetailButton.addActionListener(event -> showExportIssues());
 		errDetailButton.setEnabled(false);
 
@@ -193,7 +197,7 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 			outputText = result.text() == null ? "" : result.text();
 			boolean valid = exportIssues.stream().noneMatch(issue -> issue.severity() == ScoreValidation.Severity.ERROR);
 			errDetailButton.setEnabled(!exportIssues.isEmpty());
-			outputTextCountLabel.setText(valid ? lengthText(outputText) : "내보내기 오류 — 오류 위치 보기를 누르세요");
+			outputTextCountLabel.setText(valid ? lengthText(outputText) : text("Export error — click Show error location", "내보내기 오류 — 오류 위치 보기를 누르세요", "書き出しエラー：エラー位置を表示してください"));
 
 			// 出力できるものがない場合は出力系ボタンを無効にする
 			boolean b = !list.isEmpty() && !outputText.equals("MML@;") && (outputText.length() > 0) && valid;
@@ -217,7 +221,7 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 		} else {
 			String detail = exportIssues.stream().map(ScoreValidation.Issue::message)
 					.collect(java.util.stream.Collectors.joining("\n"));
-			JOptionPane.showMessageDialog(dialog, detail, "내보내기 오류", JOptionPane.ERROR_MESSAGE);
+			JOptionPane.showMessageDialog(dialog, detail, text("Export error", "내보내기 오류", "書き出しエラー"), JOptionPane.ERROR_MESSAGE);
 		}
 	}
 
@@ -232,7 +236,7 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 			} catch (IOException e) {
 				String message = e.getLocalizedMessage();
 				message += "\n" + AppResource.appText("mml.export.retry");
-				int ret = JOptionPane.showConfirmDialog(parentFrame, message, "저장 오류",
+				int ret = JOptionPane.showConfirmDialog(parentFrame, message, text("Save error", "저장 오류", "保存エラー"),
 						JOptionPane.YES_NO_OPTION, JOptionPane.ERROR_MESSAGE);
 				if (!shouldRetryExport(ret)) {
 					loop = false;

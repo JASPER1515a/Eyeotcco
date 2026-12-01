@@ -4,6 +4,9 @@
  */
 package jp.fourthline.mabiicco;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+import static jp.fourthline.mabiicco.AppLanguage.uiFont;
+
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -75,21 +78,21 @@ public final class Splash2 extends JDialog implements ISplash {
             setPreferredSize(new Dimension(WIDTH, HEIGHT));
             var image = Splash2.class.getResource(EyeotccoBrand.MASCOT_PATH);
             mascot = image == null ? null : new ImageIcon(image);
-            addLabel("MUSIC EDITOR", 44, 75, 260, 20, new Font("Segoe UI", Font.BOLD, 11), MUTED);
+            addLabel(text("MUSIC EDITOR", "음악 편집기", "楽譜エディター"), 44, 75, 260, 20, uiFont(Font.BOLD, 11), MUTED);
             addLabel(EyeotccoBrand.NAME, 40, 103, 310, 71,
-                    new Font("Segoe UI", Font.BOLD, 53), EyeotccoBrand.CREAM);
-            addLabel(EyeotccoBrand.KOREAN_NAME, 44, 181, 260, 32,
-                    new Font("Malgun Gothic", Font.BOLD, 23), EyeotccoBrand.GOLD);
-            addLabel("음표를 잇는 음악 편집기", 44, 230, 280, 26,
-                    new Font("Malgun Gothic", Font.PLAIN, 14), new Color(218, 226, 215));
+                    uiFont(Font.BOLD, 53), EyeotccoBrand.CREAM);
+            if (!EyeotccoBrand.NAME.equals(EyeotccoBrand.LOCAL_NAME))
+                addLabel(EyeotccoBrand.LOCAL_NAME, 44, 181, 260, 32, uiFont(Font.BOLD, 23), EyeotccoBrand.GOLD);
+            addLabel(text("MML editor for Mabinogi Mobile", "음표를 잇는 음악 편집기", "マビノギモバイル用 MML エディター"), 44, 230, 280, 26,
+                    uiFont(Font.PLAIN, 14), new Color(218, 226, 215));
             addLabel(EyeotccoBrand.VERSION, 44, 377, 150, 20,
-                    new Font("Segoe UI", Font.PLAIN, 11), MUTED);
-            status = addLabel("작업실을 준비하고 있어요", 44, 302, 239, 25,
-                    new Font("Malgun Gothic", Font.PLAIN, 12), EyeotccoBrand.CREAM);
+                    uiFont(Font.PLAIN, 11), MUTED);
+            status = addLabel(text("Preparing the workspace", "작업실을 준비하고 있어요", "作業画面を準備しています"), 44, 302, 239, 25,
+                    uiFont(Font.PLAIN, 12), EyeotccoBrand.CREAM);
             percentage = addLabel("0%", 286, 302, 36, 25,
-                    new Font("Segoe UI", Font.PLAIN, 12), EyeotccoBrand.GOLD);
+                    uiFont(Font.PLAIN, 12), EyeotccoBrand.GOLD);
             percentage.setHorizontalAlignment(SwingConstants.RIGHT);
-            setToolTipText("Eyeotcco 시작 준비");
+            setToolTipText(text("Starting Eyeotcco", "이엇꼬 시작 준비", "Eyeotcco を起動しています"));
         }
 
         private JLabel addLabel(String text, int x, int y, int width, int height, Font font, Color color) {
@@ -112,9 +115,10 @@ public final class Splash2 extends JDialog implements ISplash {
                     status.setToolTipText(loadingLog.toString());
                 }
             }
-            if (progress == 100) status.setText("준비 완료");
+            if (progress == 100) status.setText(text("Ready", "준비 완료", "準備完了"));
             else if (message != null && message.strip().equals("OK"))
-                status.setText(progress >= 90 ? "악보 편집기를 열고 있어요" : "음원을 준비하고 있어요");
+                status.setText(progress >= 90 ? text("Opening the score editor", "악보 편집기를 열고 있어요", "楽譜エディターを開いています")
+                        : text("Loading instruments", "음원을 준비하고 있어요", "音源を読み込んでいます"));
             percentage.setText(progress + "%");
             getAccessibleContext().setAccessibleDescription(status.getText() + " " + percentage.getText());
             repaint();

@@ -103,6 +103,19 @@ internal static class EyeotccoUpdate {
         }
         return false;
     }
+    static string DisplayLanguage(string root) {
+        // The editor writes ui.language with java.util.Properties.store.
+        string config = Path.Combine(root, "user-data", ".mabiicco.config");
+        try {
+            foreach (string line in File.ReadLines(config)) {
+                Match setting = Regex.Match(line, @"^\s*ui\.language\s*[=:]\s*(en|ko|ja)\s*$");
+                if (setting.Success) return setting.Groups[1].Value;
+            }
+        } catch (IOException) {
+        } catch (UnauthorizedAccessException) {
+        }
+        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+    }
     static void OpenDefaultApps() {
         try {
             using (Process.Start(new ProcessStartInfo("ms-settings:defaultapps") {
@@ -110,8 +123,46 @@ internal static class EyeotccoUpdate {
                 Verb = "open"
             })) {}
         } catch (Win32Exception) {
-            MessageBox.Show("Windows 설정을 열 수 없습니다. Windows 키와 I를 함께 누른 뒤 앱 > 기본 앱에서 .mmi를 검색하고 이엇꼬를 선택하세요.",
-                "이엇꼬", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string message;
+            switch (DisplayLanguage(AppDomain.CurrentDomain.BaseDirectory)) {
+                case "ko":
+                    message = "Windows 설정을 열 수 없습니다. Windows 키와 I를 함께 누른 뒤 앱 > 기본 앱에서 .mmi를 검색하고 이엇꼬를 선택하세요.";
+                    break;
+                case "ja":
+                    message = "Windows の設定を開けませんでした。Windows キーと I を同時に押し、「アプリ」→「既定のアプリ」で .mmi を検索して Eyeotcco を選択してください。";
+                    break;
+                default:
+                    message = "Windows Settings could not be opened. Press Windows + I, go to Apps > Default apps, search for .mmi and select Eyeotcco.";
+                    break;
+            }
+            MessageBox.Show(message, "Eyeotcco", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+    }
+
+    // Copy the old MSI-owned DLS before RemoveExistingProducts deletes it. A
+    // concurrent installation of the independent pack always takes precedence.
+    static void PreserveSoundpack(string oldFile, string destination) {
+        if (File.Exists(destination)) return;
+        if (!File.Exists(oldFile)) {
+            // INSTALLDIR on the incoming MSI may differ from the old installation.
+            string command = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Classes\Eyeotcco.MMI\shell\open\command", "", null) as string;
+            Match match = Regex.Match(command ?? "", "^\"([^\"]+\\\\Eyeotcco\\.exe)\"", RegexOptions.IgnoreCase);
+            if (match.Success) oldFile = Path.Combine(Path.GetDirectoryName(match.Groups[1].Value), "soundpack", "Eopneunbyeol.dls");
+        }
+        FileStream legacy;
+        try { legacy = File.OpenRead(oldFile); }
+        catch (DirectoryNotFoundException) { return; }
+        catch (FileNotFoundException) { return; }
+        using (legacy) {
+            string directory = Path.GetDirectoryName(destination);
+            Directory.CreateDirectory(directory);
+            string temp = Path.Combine(directory, ".migrate-" + Guid.NewGuid().ToString("N"));
+            try {
+                using (var copy = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) legacy.CopyTo(copy);
+                try { File.Move(temp, destination); }
+                catch (IOException) { if (!File.Exists(destination)) throw; }
+            } finally { File.Delete(temp); }
         }
     }
 
@@ -122,6 +173,10 @@ internal static class EyeotccoUpdate {
             return 0;
         }
         try {
+            if (args.Length == 3 && args[0] == "--preserve-soundpack") {
+                PreserveSoundpack(args[1], args[2]);
+                return 0;
+            }
             if(args.Length==3 && args[0]=="--verify") {
                 var r=new Release(File.ReadAllBytes(args[1]));
                 using(var f=File.OpenRead(args[2])) r.Verify(f);
@@ -153,7 +208,7 @@ internal static class EyeotccoUpdate {
             }
             return 0;
         } catch(Exception ex) {
-            if(args.Length>0 && args[0]=="--verify")return 1;
+            if(args.Length>0 && (args[0]=="--verify" || args[0]=="--preserve-soundpack"))return 1;
             try {Directory.CreateDirectory(State);File.WriteAllText(Path.Combine(State,"last-status.txt"),DateTime.UtcNow.ToString("o")+" "+ex.Message);}catch(IOException){}
             return 1;
         }

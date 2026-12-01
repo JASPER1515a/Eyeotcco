@@ -196,7 +196,13 @@ public final class DLSSetupDialog extends JDialog {
 
 	void onOK() {
 		var loader = new DLSLoader(tableModel.files);
-		MabiIccoProperties.getInstance().setDlsFile(loader.getFileList());
+		var properties = MabiIccoProperties.getInstance();
+		var selected = loader.getFileList();
+		// Keep entries on disconnected drives unless the user removed their rows.
+		properties.setDlsFile(selected.size() == tableModel.files.size() ? selected : tableModel.files);
+		if (!selected.isEmpty() && properties.soundEnv.get().useDLS()) {
+			properties.useDefaultSoundBank.set(false);
+		}
 		changed = true;
 
 		dispose();
