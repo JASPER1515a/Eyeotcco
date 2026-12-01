@@ -64,6 +64,42 @@ jobs:
           import tempfile
           import zipfile
           
+          NATIVE_SOURCE = r"""#include <libgen.h>
+          #include <limits.h>
+          #include <mach-o/dyld.h>
+          #include <stdint.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <unistd.h>
+          
+          /* Finder invokes this Mach-O entry point. Its ad hoc signature survives normal
+           * ZIP extraction because it is embedded in the executable. */
+          int main(int argc, char **argv) {
+              char executable[PATH_MAX];
+              char resolved[PATH_MAX];
+              uint32_t capacity = sizeof(executable);
+              if (_NSGetExecutablePath(executable, &capacity) != 0 || !realpath(executable, resolved)) {
+                  fputs("Cannot locate the Eyeotcco app bundle.\n", stderr);
+                  return 1;
+              }
+              char *script = NULL;
+              if (asprintf(&script, "%s/../Resources/Eyeotcco-launch.sh", dirname(resolved)) < 0) {
+                  return 1;
+              }
+              char **args = calloc((size_t)argc + 2, sizeof(*args));
+              if (args == NULL) {
+                  return 1;
+              }
+              args[0] = "/bin/sh";
+              args[1] = script;
+              memcpy(args + 2, argv + 1, (size_t)argc * sizeof(*args));
+              execv(args[0], args);
+              perror("Cannot start Eyeotcco");
+              return 1;
+          }
+          """
+          
           
           def run(*args):
               return subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True).stdout
@@ -183,6 +219,13 @@ jobs:
                       changed.append(rel)
                   (contents / "MacOS/Eyeotcco").chmod(0o755)
                   run("/bin/sh", "-n", contents / "MacOS/Eyeotcco")
+                  launcher = contents / "MacOS/Eyeotcco"
+                  launcher.rename(contents / "Resources/Eyeotcco-launch.sh")
+                  c_file = work / "Launcher.c"
+                  c_file.write_text(NATIVE_SOURCE)
+                  run("/usr/bin/xcrun", "clang", "-arch", arch, "-mmacosx-version-min=11.0",
+                      "-O2", "-Werror", c_file, "-o", launcher)
+                  run("/usr/bin/lipo", launcher, "-verify_arch", arch)
                   # Keep all existing valid vendor signatures. Seal only unsigned native
                   # runtime binaries, followed by the outer application after editing.
                   newly_sealed = audit_native(runtime, arch, seal_unsigned=True)
@@ -196,15 +239,42 @@ jobs:
                   output.parent.mkdir(parents=True, exist_ok=True)
                   ditto_zip = work / "sealed.zip"
                   run("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app.parent, ditto_zip)
-                  canonical_zip(ditto_zip, output)
+                  # Prefer an unmodified ditto ZIP. Some releases of ditto emit extra
+                  # header fields not accepted by our deliberately narrow update parser.
+                  # Require the production parser and the native signature verifier on
+                  # the same byte stream before selecting a packaging format.
+                  probe = work / "ReleaseArchiveProbe.java"
+                  probe.write_text("import java.nio.file.Path; class ReleaseArchiveProbe { "
+                                   "public static void main(String[] a) throws Exception { "
+                                   "System.out.println(MacUpdateArchive.validate(Path.of(a[0]))); } }")
+                  jdk = Path(os.environ["JAVA_HOME"]) / "bin"
+                  updater = contents / "Resources/updater"
+                  run(jdk / "javac", "--release", "17", "-cp", updater, "-d", work, probe)
+                  for candidate in (ditto_zip, work / "canonical.zip"):
+                      if candidate != ditto_zip:
+                          canonical_zip(ditto_zip, candidate)
+                      extracted = work / ("probe-" + candidate.stem)
+                      try:
+                          run(jdk / "java", "-cp", os.pathsep.join(map(str, (work, updater))),
+                              "ReleaseArchiveProbe", candidate)
+                          run("/usr/bin/ditto", "-x", "-k", candidate, extracted)
+                          run("/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=4", single_app(extracted))
+                      except subprocess.CalledProcessError as error:
+                          print(f"{candidate.name} failed native ZIP validation: {error}", flush=True)
+                          continue
+                      shutil.copyfile(candidate, output)
+                      break
+                  else:
+                      raise ValueError("Neither native ZIP format passed release validation")
                   run("/usr/bin/ditto", "-x", "-k", output, verification_dir)
                   final = single_app(verification_dir) / "Contents"
                   if runtime_inventory(final / "runtime") != sealed:
                       raise ValueError("The embedded runtime changed in transit")
                   audit_native(final / "runtime", arch)
-                  run("/usr/bin/codesign", "--verify", "--deep", "--strict", final.parent)
+                  run("/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=4", final.parent)
                   for rel in changed:
-                      if digest(final / rel) != digest(payload / rel):
+                      actual = final / ("Resources/Eyeotcco-launch.sh" if rel.as_posix() == "MacOS/Eyeotcco" else rel)
+                      if digest(actual) != digest(payload / rel):
                           raise ValueError(f"Repacked file mismatch {rel}")
                   if not os.access(final / "MacOS/Eyeotcco", os.X_OK):
                       raise ValueError("Launcher not executable")
