@@ -145,7 +145,7 @@ jobs:
               files = list(macho_files(app))
               check(runtime / "bin/java" in files and runtime / "lib/server/libjvm.dylib" in files, "Missing native JVM")
               for p in files:
-                  run("lipo", "-verify_arch", "arm64", p)
+                  run("lipo", p, "-verify_arch", "arm64")
                   sig = subprocess.run(["codesign", "-d", p], capture_output=True)
                   if sig.returncode:
                       check(sign_missing and p.is_relative_to(runtime) and b"not signed at all" in sig.stderr,
@@ -157,7 +157,7 @@ jobs:
           c = app/"Contents"
           runtime = c/"runtime"
           check(runtime.is_dir() and not runtime.is_symlink(), "Expected a bundled Intel runtime")
-          run("lipo", "-verify_arch", "x86_64", runtime/"bin/java")
+          run("lipo", runtime/"bin/java", "-verify_arch", "x86_64")
           baseline = payload(app, application=True)
           for p in ("app/Eyeotcco.jar","app/MabiIcco.jar","soundpack/Eopneunbyeol.dls","java-options"):
               check((c/"Resources"/p).is_file(), "Reference payload incomplete")
