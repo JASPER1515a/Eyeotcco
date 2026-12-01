@@ -1,0 +1,109 @@
+name: Verify public Eyeotcco 1.5.3 upgrades and independent sound pack
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/verify-public-153.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: Windows ${{ matrix.from }} / ${{ matrix.pack }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { from: '1.4.1', pack: separate-install }
+          - { from: '1.5.2', pack: migrate }
+          - { from: '1.5.2', pack: preserve-existing }
+    steps:
+      - name: Run the original updater on a fresh installation
+        shell: pwsh
+        env:
+          FROM: ${{ matrix.from }}
+          PACK_CASE: ${{ matrix.pack }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location $env:RUNNER_TEMP
+          $editor = 'https://github.com/JASPER1515a/Eyeotcco/releases'
+          $packs = 'https://github.com/JASPER1515a/Eyeotcco-SoundPack/releases'
+          $packHash = '8f0dfe3bcdfe5cdcf1467de4bc9cce60f8718a2a1493bdcead2e33b21b9bd7fc'
+          $msi = "Eyeotcco-$env:FROM-x64.msi"
+          Invoke-WebRequest "$editor/download/v$env:FROM/$msi" -OutFile $msi
+          $result = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($result.ExitCode -notin 0,3010) { throw "Initial MSI returned $($result.ExitCode)" }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs/Eyeotcco'
+          $updater = Join-Path $app 'Eyeotcco.Update.exe'
+          $legacy = Join-Path $app 'soundpack/Eopneunbyeol.dls'
+          $shared = Join-Path $env:LOCALAPPDATA 'Eyeotcco/SoundPacks/Eopneunbyeol/Eopneunbyeol.dls'
+          $status = Join-Path $env:LOCALAPPDATA 'Eyeotcco/Updates/last-status.txt'
+          function VersionOf($path) { ((Get-Item $path).VersionInfo.FileVersion -split '\.')[0..2] -join '.' }
+          if ((VersionOf $updater) -ne $env:FROM -or (Test-Path $shared) -or (Test-Path $status)) { throw 'Unexpected initial state' }
+          if ($env:FROM -eq '1.5.2' -and (Get-FileHash $legacy).Hash -ne $packHash) { throw 'Legacy bank mismatch' }
+          $expected = $packHash
+          if ($env:PACK_CASE -eq 'preserve-existing') {
+            New-Item -Path (Split-Path $shared) -ItemType Directory -Force | Out-Null
+            [IO.File]::WriteAllText($shared, 'Distinct pre-existing user file; must survive the upgrade.')
+            $expected = (Get-FileHash $shared).Hash
+          }
+          $result = Start-Process $updater -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Original updater returned $($result.ExitCode)" }
+          $deadline = (Get-Date).AddMinutes(7)
+          do {
+            Start-Sleep 2
+            $message = if (Test-Path $status) { (Get-Content $status -Raw).Trim() }
+          } until ($message -or (Get-Date) -gt $deadline)
+          if ($message -ne 'Updated 1.5.3' -or (VersionOf $updater) -ne '1.5.3') { throw "Public update failed: [$message]" }
+          if (Test-Path $legacy) { throw 'Editor still owns a bundled DLS' }
+          if ($env:PACK_CASE -eq 'separate-install') {
+            if (Test-Path $shared) { throw 'Editor unexpectedly installed an independent pack' }
+            Invoke-WebRequest "$packs/download/v0.3.0/Eopneunbyeol-SoundPack-0.3.0.zip" -OutFile pack.zip
+            Expand-Archive pack.zip -DestinationPath pack
+            $install = Start-Process ./pack/Install-Windows.exe -ArgumentList '--quiet' -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "Pack installer returned $($install.ExitCode)" }
+          }
+          if ((Get-FileHash $shared).Hash -ne $expected) { throw 'Unexpected contents in the shared sound-pack path' }
+          "Verified $env:FROM -> 1.5.3 ($env:PACK_CASE)"
+  mac-feeds:
+    name: Verify Mac descriptors using the released 1.5.2 public key
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v1.5.2
+          sparse-checkout: packaging/macos
+      - name: Verify signatures, assets and architecture-specific launchers
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$PWD/packaging/macos/update-public.der"
+          echo "de97a09586732ab600fab3d0db57c2df784618cb85187eb46920a7aeee24c1dd  $key" | sha256sum -c -
+          cd "$RUNNER_TEMP"
+          origin=https://github.com/JASPER1515a/Eyeotcco/releases
+          for arch in arm64 x86_64; do
+            curl -fsSL --retry 3 "$origin/latest/download/latest-macos-$arch.txt" -o feed
+            test "$(wc -l <feed)" -eq 5
+            test "$(sed -n '1p' feed)" = "Eyeotcco/macos/$arch/stable/1"
+            test "$(sed -n '2p' feed)" = "1.5.3"
+            head -n4 feed > signed
+            sed -n '5p' feed | base64 -d > signature
+            openssl dgst -sha256 -keyform DER -verify "$key" -signature signature signed
+            zip="Eyeotcco-1.5.3-macOS-$arch.zip"
+            curl -fsSL --retry 3 "$origin/download/v1.5.3/$zip" -o "$zip"
+            test "$(stat -c %s "$zip")" = "$(sed -n '3p' feed)"
+            echo "$(sed -n '4p' feed)  $zip" | sha256sum -c -
+            python3 - "$zip" "$arch" <<'PY'
+          import plistlib, struct, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = z.namelist()
+              info, = [p for p in names if p.endswith("Eyeotcco.app/Contents/Info.plist")]
+              pl = plistlib.loads(z.read(info))
+              assert pl["CFBundleVersion"] == "1.5.3" and pl["CFBundleIdentifier"] == "io.github.jasper1515a.eyeotcco"
+              with z.open(info.removesuffix("Info.plist") + "runtime/bin/java") as java:
+                  magic, cpu = struct.unpack("<II", java.read(8))
+              assert (magic, cpu) == (0xFEEDFACF, {"arm64": 0x0100000C, "x86_64": 0x01000007}[sys.argv[2]])
+              assert not any(p.lower().endswith(".dls") for p in names)
+          PY
+          done
