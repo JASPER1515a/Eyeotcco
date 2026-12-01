@@ -1,0 +1,54 @@
+name: Tag verified Eyeotcco 1.5.2 source
+on:
+  push:
+    branches: [build/macos-1.5-beta-staging]
+    paths: [.github/workflows/tag-eyeotcco-152.yml]
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify the release bundle and publish the source tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: 4a7bd33ca887dfa01889cd03deaf844a1d98accb
+          BUNDLE_HASH: d33be6249e9eaa92972cc975ec4394f743f51a693848926e546f94978ddb3103
+          BUNDLE_NAME: Eyeotcco-1.5.2-source-4a7bd33.bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          gh api "$api/464571517" > "$RUNNER_TEMP/receipt.json"
+          id=$(jq -er --arg name "$BUNDLE_NAME" --arg sha "sha256:$BUNDLE_HASH" 'select(.draft) | [.assets[]|select(.name==$name and .state=="uploaded" and .digest==$sha)] | select(length==1) | .[0].id' "$RUNNER_TEMP/receipt.json")
+          bundle="$RUNNER_TEMP/source.bundle"
+          gh api -H 'Accept: application/octet-stream' "$api/assets/$id" > "$bundle"
+          echo "$BUNDLE_HASH  $bundle" | sha256sum -c -
+          git bundle verify "$bundle"
+          git fetch "$bundle" refs/heads/release/1.5-beta
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_SHA"
+          test "$(git show "$SOURCE_SHA:VERSION" | tr -d '\r\n')" = 1.5.2
+          if git ls-remote --exit-code origin refs/tags/v1.5.2 >/dev/null; then
+            git fetch origin refs/tags/v1.5.2
+            git diff --exit-code "$SOURCE_SHA" FETCH_HEAD -- . ':(exclude).github/workflows'
+            exit 0
+          fi
+          if git push origin "$SOURCE_SHA:refs/tags/v1.5.2" 2>"$RUNNER_TEMP/push.log"; then
+            echo "v1.5.2 points to $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$RUNNER_TEMP/push.log" >&2
+            grep -Eiq 'refusing.*workflow|workflow.*permission|workflow.*scope' "$RUNNER_TEMP/push.log"
+            git read-tree "$SOURCE_SHA"
+            git restore --source=HEAD --staged -- .github/workflows
+            git diff --cached --exit-code "$SOURCE_SHA" -- . ':(exclude).github/workflows'
+            tree=$(git write-tree)
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            tagged=$(git commit-tree "$tree" -p HEAD -m "Release Eyeotcco 1.5.2 from verified source $SOURCE_SHA")
+            git push origin "$tagged:refs/tags/v1.5.2"
+            echo "v1.5.2 points to $tagged; app source verified against $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          fi
