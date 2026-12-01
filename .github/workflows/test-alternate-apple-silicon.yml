@@ -1,0 +1,79 @@
+name: Verify Apple Silicon beta on alternate image
+on:
+  push:
+    branches: [build/macos-1.5-beta-staging]
+    paths: ['.github/workflows/test-alternate-apple-silicon.yml']
+permissions:
+  contents: write
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e9dd25453e3d064e50d44eb2d1098828dbd8d16e
+          persist-credentials: false
+      - name: Verify candidate input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft) | .assets[] | select(.name == "macos-source-full.patch.gz") | .id] | if length == 1 then .[0] else error("Expected one draft input") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/source.gz"
+          echo '05b18e842c8e62bf9a63a32915d3311495b01e0b091fcc2c617dc2800cd3c21d  source.gz' | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          gzip -dc "$RUNNER_TEMP/source.gz" | git apply --binary --whitespace=nowarn -
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build stand-alone Mac app with its own Java runtime
+        run: |
+          set -euo pipefail
+          brew install msitools
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base.msi" https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.4.1/Eyeotcco-1.4.1-x64.msi
+          mkdir "$RUNNER_TEMP/base"
+          msiextract -C "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.msi" >/dev/null
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ecj.jar" https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar
+          jar=$(find "$RUNNER_TEMP/base" -name MabiIcco.jar)
+          python3 packaging/build_macos.py --base "$(dirname "$(dirname "$jar")")" --compiler "$RUNNER_TEMP/ecj.jar" --bundle-jdk "$JAVA_HOME"
+      - name: Open the editor and test its recorded sound
+        run: |
+          mkdir -p evidence
+          bash tests/verify_macos.sh dist/*.zip ${{ matrix.arch }} "$PWD/evidence"
+      - name: Store the verified archive in the owner's unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft and any(.assets[]; .name == "macos-source-full.patch.gz")) | .id] | if length == 1 then .[0] else error("Expected a matching private draft") end')
+          name="Eyeotcco-1.5-beta-macOS-$ARCH-alternate.zip"
+          cp dist/*.zip "$RUNNER_TEMP/$name"
+          before=$(shasum -a 256 "$RUNNER_TEMP/$name" | awk '{print $1}')
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release/assets" --jq ".[] | select(.name == \"$name\") | .id")
+          if [ -n "$asset" ]; then
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/prior.zip"
+            cmp "$RUNNER_TEMP/prior.zip" "$RUNNER_TEMP/$name"
+          else
+            curl -fsSL --request POST --header "Authorization: Bearer $GH_TOKEN" --header 'Content-Type: application/zip' --data-binary "@$RUNNER_TEMP/$name" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release/assets?name=$name" > "$RUNNER_TEMP/asset.json"
+            jq -e --arg name "$name" --arg digest "sha256:$before" '.state == "uploaded" and .name == $name and .digest == $digest' "$RUNNER_TEMP/asset.json" >/dev/null
+          fi
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-check-${{ matrix.arch }}
+          path: |
+            evidence/macos.txt
+            evidence/archive-sha256.txt
+            evidence/window.txt
+            evidence/audio.txt
+            evidence/slurs.txt
+            evidence/editor.png
