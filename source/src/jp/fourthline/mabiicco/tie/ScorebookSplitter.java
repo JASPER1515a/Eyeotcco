@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco.tie;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -39,7 +41,7 @@ public final class ScorebookSplitter {
         public SourcePart(int trackIndex, int partIndex, String label, MMLEventList events) {
             this.trackIndex = trackIndex;
             this.partIndex = partIndex;
-            this.label = Objects.requireNonNullElse(label, "파트");
+            this.label = Objects.requireNonNullElse(label, text("Part", "파트", "パート"));
             this.problems = structuralProblems(trackIndex, partIndex, events);
             this.events = rawCopy(events);
         }
@@ -52,8 +54,10 @@ public final class ScorebookSplitter {
 
     public record Options(int charLimit, int maxPages, boolean allowNopt, boolean allowSustainSplit) {
         public Options {
-            if (charLimit < 1 || charLimit > 2400) throw new IllegalArgumentException("파트당 글자 제한은 1~2400입니다.");
-            if (maxPages < 1 || maxPages > 20) throw new IllegalArgumentException("악보집의 장수 제한은 1~20입니다.");
+            if (charLimit < 1 || charLimit > 2400) throw new IllegalArgumentException(text("The character limit per part must be between 1 and 2400.",
+                    "파트당 글자 제한은 1~2400입니다.",
+                    "パートあたりの文字数上限は1～2400です。"));
+            if (maxPages < 1 || maxPages > 20) throw new IllegalArgumentException(text("The page limit per scorebook must be between 1 and 20.", "악보집의 장수 제한은 1~20입니다.", "楽譜集のページ数上限は1～20です。"));
         }
         public static Options defaults() { return new Options(2400, 20, false, false); }
     }
@@ -82,7 +86,9 @@ public final class ScorebookSplitter {
             return "MML@" + String.join(",", partMml.subList(partStart(bookIndex), partEnd(bookIndex))) + ";";
         }
         public String mml() {
-            if (bookCount() != 1) throw new IllegalStateException("다악보 동시 연주는 악보 번호를 지정해 출력하세요.");
+            if (bookCount() != 1) throw new IllegalStateException(text("Specify a score number when exporting multiple synchronized scores.",
+                    "다악보 동시 연주는 악보 번호를 지정해 출력하세요.",
+                    "複数の楽譜を同時演奏する場合は、楽譜番号を指定して出力してください。"));
             return mml(0);
         }
     }
@@ -100,18 +106,20 @@ public final class ScorebookSplitter {
             problems = List.copyOf(problems);
             bookPartCounts = checkedBookCounts(bookPartCounts, sources.size());
             for (Page page : pages) if (!page.bookPartCounts().equals(bookPartCounts))
-                throw new IllegalArgumentException("장별 악보 배정이 결과의 파트 배정과 다릅니다.");
+                throw new IllegalArgumentException(text("The page assignments do not match the resulting part assignments.",
+                        "장별 악보 배정이 결과의 파트 배정과 다릅니다.",
+                        "ページ別の楽譜割り当てが結果のパート割り当てと一致しません。"));
         }
         public int bookCount() { return bookPartCounts.size(); }
         public int partStart(int bookIndex) { return startOfBook(bookPartCounts, bookIndex); }
         public int partEnd(int bookIndex) { return partStart(bookIndex) + bookPartCounts.get(bookIndex); }
         public int bookIndexForPart(int globalPartIndex) {
-            if (globalPartIndex < 0 || globalPartIndex >= sources.size()) throw new IndexOutOfBoundsException("파트 번호");
+            if (globalPartIndex < 0 || globalPartIndex >= sources.size()) throw new IndexOutOfBoundsException(text("Part number", "파트 번호", "パート番号"));
             for (int book = 0, end = 0; book < bookCount(); book++) {
                 end += bookPartCounts.get(book);
                 if (globalPartIndex < end) return book;
             }
-            throw new AssertionError("파트 배정 불일치");
+            throw new AssertionError(text("Part assignments do not match", "파트 배정 불일치", "パートの割り当てが一致しません"));
         }
         public int partIndexInBook(int globalPartIndex) {
             return globalPartIndex - partStart(bookIndexForPart(globalPartIndex));
@@ -128,14 +136,16 @@ public final class ScorebookSplitter {
         List<Integer> copied = List.copyOf(counts);
         int sum = 0;
         for (int count : copied) {
-            if (count < 1 || count > 6) throw new IllegalArgumentException("각 악보에는 파트를 1~6개 배정해야 합니다.");
+            if (count < 1 || count > 6) throw new IllegalArgumentException(text("Assign 1 to 6 parts to each score.", "각 악보에는 파트를 1~6개 배정해야 합니다.", "各楽譜に1～6パートを割り当ててください。"));
             sum += count;
         }
-        if (sum != parts) throw new IllegalArgumentException("악보별 파트 수의 합계가 선택 파트 수와 다릅니다.");
+        if (sum != parts) throw new IllegalArgumentException(text("The part counts per score do not add up to the selected part count.",
+                "악보별 파트 수의 합계가 선택 파트 수와 다릅니다.",
+                "楽譜ごとのパート数の合計が選択パート数と一致しません。"));
         return copied;
     }
     private static int startOfBook(List<Integer> counts, int bookIndex) {
-        if (bookIndex < 0 || bookIndex >= counts.size()) throw new IndexOutOfBoundsException("악보 번호");
+        if (bookIndex < 0 || bookIndex >= counts.size()) throw new IndexOutOfBoundsException(text("Score number", "악보 번호", "楽譜番号"));
         int start = 0;
         for (int i = 0; i < bookIndex; i++) start += counts.get(i);
         return start;
@@ -209,13 +219,17 @@ public final class ScorebookSplitter {
                 || copiedGroups.stream().anyMatch(group -> group.isEmpty() || group.size() > 6)
                 || sources.size() > MMLScore.MAX_TRACK * 3)
             problems.add(new Problem(-1, -1, -1, -1, -1, Integer.MIN_VALUE, "COUNT_ASSIGNMENT",
-                    "각 악보의 파트 배정을 확인해 주세요. 악보마다 1~6파트가 필요합니다."));
+                    text("Check the assignments. Each score needs between 1 and 6 parts.",
+                            "각 악보의 파트 배정을 확인해 주세요. 악보마다 1~6파트가 필요합니다.",
+                            "各楽譜の割り当てを確認してください。楽譜ごとに1～6パートが必要です。")));
         Set<Long> assigned = new HashSet<>();
         for (SourcePart part : sources) {
             if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) throw new CancellationException();
-            if (part.partIndex == 3) problems.add(problem(part, -1, -1, null, "SONG_PART", "노래 파트는 모바일 악보에서 제외하세요."));
+            if (part.partIndex == 3) problems.add(problem(part, -1, -1, null, "SONG_PART", text("Exclude the song part from mobile scores.", "노래 파트는 모바일 악보에서 제외하세요.", "モバイル楽譜から歌パートを外してください。")));
             long identity = ((long)part.trackIndex << 32) | (part.partIndex & 0xffffffffL);
-            if (!assigned.add(identity)) problems.add(problem(part, -1, -1, null, "DUPLICATE_PART", "같은 원본 파트가 여러 번 배정되었습니다. 악보 배정을 확인하세요."));
+            if (!assigned.add(identity)) problems.add(problem(part, -1, -1, null, "DUPLICATE_PART", text("The same source part was assigned more than once. Check its score assignments.",
+                    "같은 원본 파트가 여러 번 배정되었습니다. 악보 배정을 확인하세요.",
+                    "同じ元パートが複数回割り当てられています。楽譜の割り当てを確認してください。")));
             problems.addAll(part.problems);
         }
         if (!problems.isEmpty()) return unknownCounts(sources, cutTicks, problems);
@@ -227,7 +241,9 @@ public final class ScorebookSplitter {
             } catch (CancellationException ex) { throw ex; }
             catch (RuntimeException ex) {
                 return unknownCounts(sources, cutTicks, List.of(new Problem(-1, -1, -1, -1, -1, Integer.MIN_VALUE,
-                        "COUNT_FAILED", "이 구간의 글자 수를 확인하지 못했습니다. 음표·박자·템포 설정을 확인해 주세요.")));
+                        "COUNT_FAILED", text("Could not count characters in this range. Check the notes, time signatures, and tempos.",
+                                "이 구간의 글자 수를 확인하지 못했습니다. 음표·박자·템포 설정을 확인해 주세요.",
+                                "この範囲の文字数を確認できません。音符、拍子、テンポを確認してください。"))));
             }
         }
     }
@@ -250,20 +266,24 @@ public final class ScorebookSplitter {
         List<List<SourcePart>> copiedGroups = groups.stream().map(List::copyOf).toList();
         List<SourcePart> sources = copiedGroups.stream().flatMap(List::stream).toList();
         if (copiedGroups.isEmpty() || copiedGroups.size() > MMLScore.MAX_TRACK)
-            return failure(sources, "동시에 연주할 악보를 1~" + MMLScore.MAX_TRACK + "개 선택하세요.");
+            return failure(sources, text("Choose between 1 and ", "동시에 연주할 악보를 1~", "同時演奏する楽譜を1～") + MMLScore.MAX_TRACK + text(" scores to play together.", "개 선택하세요.", "冊選んでください。"));
         for (int book = 0; book < copiedGroups.size(); book++) {
             int count = copiedGroups.get(book).size();
-            if (count < 1 || count > 6) return failure(sources, "악보 " + (book + 1) + ": 파트를 1~6개 배정해야 합니다.");
+            if (count < 1 || count > 6) return failure(sources, text("Score ", "악보 ", "楽譜 ") + (book + 1) + text(": assign 1 to 6 parts.", ": 파트를 1~6개 배정해야 합니다.", "：1～6パートを割り当ててください。"));
         }
         List<Integer> bookPartCounts = copiedGroups.stream().map(List::size).toList();
         if (sources.size() > MMLScore.MAX_TRACK * 3)
-            return failure(sources, bookPartCounts, "모바일 악기 파트의 지원 개수를 넘었습니다.");
+            return failure(sources, bookPartCounts, text("The number of mobile instrument parts exceeds the supported limit.",
+                    "모바일 악기 파트의 지원 개수를 넘었습니다.",
+                    "モバイル楽器パートの対応数を超えています。"));
         Set<Long> assigned = new HashSet<>();
         List<Problem> sourceProblems = new ArrayList<>();
         for (SourcePart part : sources) {
-            if (part.partIndex == 3) sourceProblems.add(problem(part, -1, -1, null, "SONG_PART", "노래 파트는 모바일 악보에서 제외하세요."));
+            if (part.partIndex == 3) sourceProblems.add(problem(part, -1, -1, null, "SONG_PART", text("Exclude the song part from mobile scores.", "노래 파트는 모바일 악보에서 제외하세요.", "モバイル楽譜から歌パートを外してください。")));
             long identity = ((long) part.trackIndex << 32) | (part.partIndex & 0xffffffffL);
-            if (!assigned.add(identity)) sourceProblems.add(problem(part, -1, -1, null, "DUPLICATE_PART", "같은 원본 파트가 여러 번 배정되었습니다. 악보 배정을 확인하세요."));
+            if (!assigned.add(identity)) sourceProblems.add(problem(part, -1, -1, null, "DUPLICATE_PART", text("The same source part was assigned more than once. Check its score assignments.",
+                    "같은 원본 파트가 여러 번 배정되었습니다. 악보 배정을 확인하세요.",
+                    "同じ元パートが複数回割り当てられています。楽譜の割り当てを確認してください。")));
             sourceProblems.addAll(part.problems);
         }
         if (!sourceProblems.isEmpty()) return failure(sources, bookPartCounts, sourceProblems);
@@ -276,9 +296,11 @@ public final class ScorebookSplitter {
                 Planner planner = new Planner(score, sources, bookPartCounts, options, cancelled);
                 return cutTicks == null ? planner.run() : planner.runAtCuts(cutTicks);
             } catch (CancellationException ex) {
-                return failure(sources, bookPartCounts, "악보집 분할을 취소했습니다.");
+                return failure(sources, bookPartCounts, text("Scorebook split canceled.", "악보집 분할을 취소했습니다.", "楽譜集の分割を中止しました。"));
             } catch (RuntimeException ex) {
-                return failure(sources, bookPartCounts, "악보집 분할을 완료하지 못했습니다. 원본 악보의 음표·박자·템포 설정을 확인한 뒤 다시 계산하세요.");
+                return failure(sources, bookPartCounts, text("Could not split the scorebook. Check the source notes, time signatures, and tempos before recalculating.",
+                        "악보집 분할을 완료하지 못했습니다. 원본 악보의 음표·박자·템포 설정을 확인한 뒤 다시 계산하세요.",
+                        "楽譜集を分割できませんでした。元の音符、拍子、テンポを確認して再計算してください。"));
             } finally { table.tableInvSwitch(previous); }
         }
     }
@@ -311,27 +333,35 @@ public final class ScorebookSplitter {
     }
     private static List<Problem> structuralProblems(int track, int part, MMLEventList source) {
         List<Problem> problems = new ArrayList<>();
-        if (source == null) return List.of(problem(track, part, -1, -1, null, "MISSING_PART", "파트 정보를 읽을 수 없습니다."));
+        if (source == null) return List.of(problem(track, part, -1, -1, null, "MISSING_PART", text("Could not read the part information.", "파트 정보를 읽을 수 없습니다.", "パート情報を読み込めません。")));
         var notes = source.getMMLNoteEventList();
         int previousEnd = 0;
         for (int i = 0; i < notes.size(); i++) {
             MMLNoteEvent note = notes.get(i);
-            if (note == null) { problems.add(problem(track, part, -1, -1, null, "MISSING_NOTE", "음표 정보를 읽을 수 없습니다.")); continue; }
+            if (note == null) { problems.add(problem(track, part, -1, -1, null, "MISSING_NOTE", text("Could not read the note information.", "음표 정보를 읽을 수 없습니다.", "音符情報を読み込めません。"))); continue; }
             int start = note.getTickOffset(), end = Math.max(start, note.getEndTick());
             if (note.getTick() <= 0 || start < 0 || note.getEndTick() < start)
-                problems.add(problem(track, part, start, end, note, "NOTE_DURATION", "음표의 시작 위치나 길이가 올바르지 않습니다. 음표 길이를 다시 지정하세요."));
+                problems.add(problem(track, part, start, end, note, "NOTE_DURATION", text("Invalid note start or duration. Set the note length again.",
+                        "음표의 시작 위치나 길이가 올바르지 않습니다. 음표 길이를 다시 지정하세요.",
+                        "音符の開始位置または長さが正しくありません。音の長さを設定し直してください。")));
             else if (start < previousEnd)
-                problems.add(problem(track, part, start, Math.min(end, previousEnd), note, "NOTE_OVERLAP", "같은 파트의 앞 음표와 겹칩니다. 겹침을 정리하거나 다른 파트로 옮기세요."));
+                problems.add(problem(track, part, start, Math.min(end, previousEnd), note, "NOTE_OVERLAP", text("This note overlaps the preceding note in the same part. Resolve the overlap or move a note to another part.",
+                        "같은 파트의 앞 음표와 겹칩니다. 겹침을 정리하거나 다른 파트로 옮기세요.",
+                        "同じパート内の直前の音符と重なっています。重なりを解消するか、別のパートへ移してください。")));
             if (note.getNote() < -1 || note.getNote() >= 108)
-                problems.add(problem(track, part, start, end, note, "NOTE_PITCH", "모바일 악보로 표현할 수 없는 음높이입니다."));
+                problems.add(problem(track, part, start, end, note, "NOTE_PITCH", text("Mobile scores cannot represent this pitch.", "모바일 악보로 표현할 수 없는 음높이입니다.", "モバイル楽譜では表せない音高です。")));
             for (int tick : note.getPreservedTieOffsets()) if (tick <= 0 || tick >= note.getTick()) {
-                problems.add(problem(track, part, start, end, note, "TIE_OFFSET", "음표 안의 이음줄 위치가 음표 길이를 벗어났습니다. 이음줄을 해제하고 다시 연결하세요."));
+                problems.add(problem(track, part, start, end, note, "TIE_OFFSET", text("A slur point lies outside the note. Remove the slur and connect the notes again.",
+                        "음표 안의 이음줄 위치가 음표 길이를 벗어났습니다. 이음줄을 해제하고 다시 연결하세요.",
+                        "音符内のスラー位置が音の長さを超えています。一度解除してつなぎ直してください。")));
                 break;
             }
             if (note.isTieToNext()) {
                 MMLNoteEvent next = i + 1 < notes.size() ? notes.get(i + 1) : null;
                 if (next == null || note.getEndTick() != next.getTickOffset() || !note.isTieTargetCompatible(next))
-                    problems.add(problem(track, part, note.getEndTick(), note.getEndTick(), note, "TIE_BROKEN", "이어질 다음 음표가 없거나 맞닿지 않습니다. 이음줄을 해제하거나 연결할 음표를 확인하세요."));
+                    problems.add(problem(track, part, note.getEndTick(), note.getEndTick(), note, "TIE_BROKEN", text("The following note is missing or does not touch this one. Remove the slur or check its target note.",
+                            "이어질 다음 음표가 없거나 맞닿지 않습니다. 이음줄을 해제하거나 연결할 음표를 확인하세요.",
+                            "次の音符がないか、隣接していません。スラーを解除するか、接続先を確認してください。")));
             }
             previousEnd = note.getEndTick();
         }
@@ -372,9 +402,9 @@ public final class ScorebookSplitter {
             this.renderCharLimit = options.charLimit();
             TreeMap<Integer, Integer> tempoMap = new TreeMap<>();
             for (MMLTempoEvent tempo : score.getTempoEventList()) {
-                if (tempo == null || tempo.getTickOffset() < 0) throw new IllegalArgumentException("템포 위치가 잘못되었습니다.");
+                if (tempo == null || tempo.getTickOffset() < 0) throw new IllegalArgumentException(text("Invalid tempo position.", "템포 위치가 잘못되었습니다.", "テンポの位置が正しくありません。"));
                 Integer old = tempoMap.put(tempo.getTickOffset(), tempo.getTempo());
-                if (old != null && old != tempo.getTempo()) throw new IllegalArgumentException("같은 위치에 서로 다른 템포가 있습니다.");
+                if (old != null && old != tempo.getTempo()) throw new IllegalArgumentException(text("Conflicting tempos at the same position.", "같은 위치에 서로 다른 템포가 있습니다.", "同じ位置に異なるテンポがあります。"));
             }
             // Repeating the current tempo has no playback effect. Inserting it
             // inside a held note can nevertheless create an impossible tiny MML
@@ -395,15 +425,17 @@ public final class ScorebookSplitter {
         }
         Result run() {
             checkCancelled();
-            if (total <= 0) return failure(sources, bookPartCounts, "선택한 파트에 분할할 음표가 없습니다.");
+            if (total <= 0) return failure(sources, bookPartCounts, text("The selected parts contain no notes to split.", "선택한 파트에 분할할 음표가 없습니다.", "選択したパートに分割する音符がありません。"));
             List<Problem> impossible = unsupportedMobileDurations();
             if (!impossible.isEmpty()) return failure(sources, bookPartCounts, impossible);
             List<Integer> cuts = candidates();
             startFeasibility = new byte[cuts.size()];
             List<Page> pages = new ArrayList<>();
             if (!plan(cuts, 0, pages)) {
-                String message = "모든 파트가 글자 제한과 악보집당 " + options.maxPages()
-                        + "장 제한을 지키는 " + (options.allowSustainSplit() ? "분할점을 찾지 못했습니다." : "안전한 공통 분할점을 찾지 못했습니다. 긴 음·이음줄이 계속되는 구간을 확인하거나 '긴 음·이음줄 분할 허용'을 선택하세요.");
+                String message = text("Within the character limit and ", "모든 파트가 글자 제한과 악보집당 ", "文字数上限と楽譜集あたり") + options.maxPages()
+                        + text(" pages per scorebook, ", "장 제한을 지키는 ", "ページの上限を守る") + (options.allowSustainSplit() ? text("no cut points were found.", "분할점을 찾지 못했습니다.", "分割点が見つかりませんでした。") : text("no common cut points preserve held notes and slurs. Check sustained passages or allow cuts within held notes or slurs.",
+                                "안전한 공통 분할점을 찾지 못했습니다. 긴 음·이음줄이 계속되는 구간을 확인하거나 '긴 음·이음줄 분할 허용'을 선택하세요.",
+                                "共通の安全な分割点が見つかりません。長い音やスラーが続く区間を確認するか、途中での分割を許可してください。"));
                 return lastProblems.isEmpty() ? failure(sources, bookPartCounts, message)
                         : new Result(List.of(), List.of(message), sources, bookPartCounts, lastProblems);
             }
@@ -412,7 +444,7 @@ public final class ScorebookSplitter {
 
         Result runAtCuts(List<Integer> requested) {
             checkCancelled();
-            if (total <= 0) return failure(sources, bookPartCounts, "선택한 파트에 자를 음표가 없습니다.");
+            if (total <= 0) return failure(sources, bookPartCounts, text("The selected parts contain no notes to cut.", "선택한 파트에 자를 음표가 없습니다.", "選択したパートに切り分ける音符がありません。"));
             List<Problem> problems = new ArrayList<>();
             TreeSet<Integer> cuts = new TreeSet<>();
             for (Integer tick : requested) {
@@ -420,15 +452,19 @@ public final class ScorebookSplitter {
                 if (tick == null || tick <= 0 || tick >= total) {
                     int position = tick == null || tick < 0 ? -1 : tick;
                     problems.add(new Problem(-1, -1, position, position, -1, Integer.MIN_VALUE,
-                            "MANUAL_CUT_RANGE", "자르기 위치는 곡의 시작과 끝 사이에 있어야 합니다. 시작과 끝은 자동으로 포함됩니다."));
+                            "MANUAL_CUT_RANGE", text("Cuts must fall between the start and end of the song. Both ends are included automatically.",
+                                    "자르기 위치는 곡의 시작과 끝 사이에 있어야 합니다. 시작과 끝은 자동으로 포함됩니다.",
+                                    "分割位置は曲の開始と終了の間で指定してください。両端は自動で含まれます。")));
                 } else if (!cuts.add(tick)) {
                     problems.add(new Problem(-1, -1, tick, tick, -1, Integer.MIN_VALUE,
-                            "MANUAL_CUT_DUPLICATE", "같은 자르기 위치가 두 번 지정되었습니다. 중복된 위치를 지우세요."));
+                            "MANUAL_CUT_DUPLICATE", text("The same cut was specified twice. Remove the duplicate.",
+                                    "같은 자르기 위치가 두 번 지정되었습니다. 중복된 위치를 지우세요.",
+                                    "同じ分割位置が重複しています。重複する位置を削除してください。")));
                 }
             }
             if (cuts.size() + 1 > options.maxPages()) problems.add(new Problem(-1, -1, -1, -1, -1, Integer.MIN_VALUE,
-                    "MANUAL_PAGE_LIMIT", "지정한 자르기 위치대로 나누면 " + (cuts.size() + 1) + "장입니다. 악보집당 "
-                            + options.maxPages() + "장 이내가 되도록 자르기 위치를 줄이세요."));
+                    "MANUAL_PAGE_LIMIT", text("The marked cuts yield ", "지정한 자르기 위치대로 나누면 ", "指定位置で分割すると") + (cuts.size() + 1) + text(" pages. Reduce the number of cuts to fit the limit of ", "장입니다. 악보집당 ", "ページになります。分割位置を減らし、楽譜集あたり")
+                            + options.maxPages() + text(" pages per scorebook.", "장 이내가 되도록 자르기 위치를 줄이세요.", "ページ以内にしてください。")));
             if (!problems.isEmpty()) return failure(sources, bookPartCounts, problems);
             problems.addAll(unsupportedMobileDurations());
             if (!options.allowSustainSplit()) {
@@ -440,7 +476,9 @@ public final class ScorebookSplitter {
                         if (note.getTickOffset() >= cut) break;
                         if (note.getEndTick() > cut || note.isTieToNext() && note.getEndTick() == cut) {
                             problems.add(problem(source, cut, cut, note, "MANUAL_CUT_SUSTAIN",
-                                    "선택한 자르기 위치가 긴 음 또는 이음줄 도중입니다. 위치를 옮기거나 ‘긴 음·이음줄 도중 분할 허용’을 선택하세요. 허용하면 다음 장에서 다시 발음됩니다."));
+                                    text("This cut falls within a held note or slur. Move the cut or allow cuts within held notes or slurs. The note will sound again on the next page.",
+                                            "선택한 자르기 위치가 긴 음 또는 이음줄 도중입니다. 위치를 옮기거나 ‘긴 음·이음줄 도중 분할 허용’을 선택하세요. 허용하면 다음 장에서 다시 발음됩니다.",
+                                            "指定位置が長い音またはスラーの途中です。位置を移すか、途中での分割を許可してください。許可すると次のページで再発音します。")));
                             break;
                         }
                     }
@@ -463,10 +501,14 @@ public final class ScorebookSplitter {
                         if (overLimitSlot >= 0) {
                             SourcePart source = sources.get(overLimitSlot);
                             problems.add(problem(source, start, end, manualAnchor(source, start, end), "MANUAL_SEGMENT_LIMIT",
-                                    "지정한 이 구간을 파트당 " + options.charLimit() + "자 안에 담지 못했습니다. 구간 안에 자르기 위치를 추가하거나 경계를 옮기세요. 자동으로 더 자르지는 않습니다."));
+                                    text("This range exceeds the limit of ", "지정한 이 구간을 파트당 ", "指定区間をパートあたり") + options.charLimit() + text(" characters per part. Add a cut inside the range or move its boundary. Additional cuts are not inserted automatically.",
+                                            "자 안에 담지 못했습니다. 구간 안에 자르기 위치를 추가하거나 경계를 옮기세요. 자동으로 더 자르지는 않습니다.",
+                                            "文字以内に収められません。範囲内に分割位置を追加するか、境界を移してください。自動で分割点を追加することはありません。")));
                         } else if (lastProblems.isEmpty()) {
                             problems.add(new Problem(-1, -1, start, end, -1, Integer.MIN_VALUE, "MANUAL_SEGMENT_RENDER",
-                                    "지정한 구간을 음표·템포·이음줄을 유지한 채 변환하지 못했습니다. 구간의 시작 또는 끝 위치를 옮겨 다시 확인하세요."));
+                                    text("Converting this range would change its notes, tempos, or slurs. Move the start or end and check again.",
+                                            "지정한 구간을 음표·템포·이음줄을 유지한 채 변환하지 못했습니다. 구간의 시작 또는 끝 위치를 옮겨 다시 확인하세요.",
+                                            "この区間の音符、テンポ、スラーを維持して変換できません。開始または終了位置を移して再度確認してください。")));
                         }
                     }
                 }
@@ -481,15 +523,17 @@ public final class ScorebookSplitter {
             TreeSet<Integer> ends = new TreeSet<>();
             List<Problem> invalid = new ArrayList<>();
             if (total <= 0) invalid.add(new Problem(-1, -1, -1, -1, -1, Integer.MIN_VALUE,
-                    "COUNT_EMPTY", "선택한 파트에 자를 음표가 없습니다."));
+                    "COUNT_EMPTY", text("The selected parts contain no notes to cut.", "선택한 파트에 자를 음표가 없습니다.", "選択したパートに切り分ける音符がありません。")));
             for (Integer tick : requested) {
                 checkCancelled();
                 if (tick == null || tick <= 0 || tick >= total) {
                     int at = tick == null || tick < 0 ? -1 : tick;
                     invalid.add(new Problem(-1, -1, at, at, -1, Integer.MIN_VALUE, "MANUAL_CUT_RANGE",
-                            "자르기 위치는 곡의 시작과 끝 사이에 있어야 합니다."));
+                            text("Cuts must fall between the start and end of the song.",
+                                    "자르기 위치는 곡의 시작과 끝 사이에 있어야 합니다.",
+                                    "分割位置は曲の開始と終了の間で指定してください。")));
                 } else if (!ends.add(tick)) invalid.add(new Problem(-1, -1, tick, tick, -1, Integer.MIN_VALUE,
-                        "MANUAL_CUT_DUPLICATE", "같은 자르기 위치가 두 번 지정되었습니다."));
+                        "MANUAL_CUT_DUPLICATE", text("The same cut point was specified twice.", "같은 자르기 위치가 두 번 지정되었습니다.", "同じ分割位置が2回指定されています。")));
             }
             if (!invalid.isEmpty()) return unknownCounts(sources, requested, invalid);
             ends.add(total);
@@ -522,12 +566,14 @@ public final class ScorebookSplitter {
                         }
                         if (page == null) problems.addAll(lastProblems.isEmpty()
                                 ? List.of(new Problem(-1, -1, start, end, -1, Integer.MIN_VALUE, "MANUAL_SEGMENT_RENDER",
-                                        "이 구간을 음표·템포·이음줄을 유지한 채 변환하지 못해 글자 수를 확인할 수 없습니다."))
+                                        text("Cannot count characters without changing the notes, tempos, or slurs in this range.",
+                                                "이 구간을 음표·템포·이음줄을 유지한 채 변환하지 못해 글자 수를 확인할 수 없습니다.",
+                                                "この区間の音符、テンポ、スラーを維持して変換できず、文字数を確認できません。")))
                                 : lastProblems);
                     } catch (CancellationException ex) { throw ex; }
                     catch (RuntimeException ex) {
                         problems.add(new Problem(-1, -1, start, end, -1, Integer.MIN_VALUE, "COUNT_FAILED",
-                                "이 구간의 글자 수를 확인하지 못했습니다."));
+                                text("Could not count the characters in this range.", "이 구간의 글자 수를 확인하지 못했습니다.", "この区間の文字数を確認できませんでした。")));
                     } finally { renderCharLimit = options.charLimit(); }
                 }
                 counts.add(new SegmentCount(counts.size() + 1, start, end,
@@ -546,7 +592,9 @@ public final class ScorebookSplitter {
                     if (note.getTickOffset() >= cut) break;
                     if (note.getEndTick() > cut || note.isTieToNext() && note.getEndTick() == cut) {
                         problems.add(problem(sources.get(slot), cut, cut, note, "MANUAL_CUT_SUSTAIN",
-                                "긴 음 또는 이음줄 도중의 자르기 위치입니다. 위치를 옮기거나 중간 분할을 허용해 주세요."));
+                                text("This cut falls within a held note or slur. Move it or allow splitting within notes.",
+                                        "긴 음 또는 이음줄 도중의 자르기 위치입니다. 위치를 옮기거나 중간 분할을 허용해 주세요.",
+                                        "長い音またはスラーの途中の分割位置です。位置を移すか、途中での分割を許可してください。")));
                         break;
                     }
                 }
@@ -578,14 +626,20 @@ public final class ScorebookSplitter {
                     if (note.getEndTick() <= start) continue;
                     int left = Math.max(start, note.getTickOffset()), right = Math.min(end, note.getEndTick());
                     checkMobileDuration(problems, source, "MANUAL_CUT_REST_LENGTH", previousEnd, left - previousEnd, note,
-                            "선택한 자르기 위치 때문에 너무 짧은 쉼표가 생깁니다. 자르기 위치를 조금 옮기세요. 원본 음표의 오류는 아닙니다.");
+                            text("This cut creates a rest that is too short. Move the cut slightly. The original note is valid.",
+                                    "선택한 자르기 위치 때문에 너무 짧은 쉼표가 생깁니다. 자르기 위치를 조금 옮기세요. 원본 음표의 오류는 아닙니다.",
+                                    "指定位置で切ると休符が短すぎます。分割位置を少し移してください。元の音符に問題はありません。"));
                     checkMobileDuration(problems, source, "MANUAL_CUT_NOTE_LENGTH", left, right - left, note,
-                            "선택한 자르기 위치에서 나뉜 음이 모바일에서 표현하기에 너무 짧습니다. 자르기 위치를 조금 옮기세요.");
+                            text("This cut creates a note too short for mobile scores. Move the cut slightly.",
+                                    "선택한 자르기 위치에서 나뉜 음이 모바일에서 표현하기에 너무 짧습니다. 자르기 위치를 조금 옮기세요.",
+                                    "分割後の音が短すぎてモバイル楽譜で表せません。分割位置を少し移してください。"));
                     previousEnd = right; last = note;
                 }
                 checkMobileDuration(problems, source, "MANUAL_CUT_TAIL_LENGTH", previousEnd, end - previousEnd,
                         last == null ? manualAnchor(source, start, end) : last,
-                        "선택한 구간의 끝에 모바일에서 표현할 수 없는 짧은 쉼표가 생깁니다. 자르기 위치를 조금 옮기세요. 원본 음표의 오류는 아닙니다.");
+                        text("This range ends in a rest too short for mobile scores. Move the cut slightly. The original note is valid.",
+                                "선택한 구간의 끝에 모바일에서 표현할 수 없는 짧은 쉼표가 생깁니다. 자르기 위치를 조금 옮기세요. 원본 음표의 오류는 아닙니다.",
+                                "区間末尾の休符が短すぎてモバイル楽譜で表せません。分割位置を少し移してください。元の音符に問題はありません。"));
             }
             return problems;
         }
@@ -614,9 +668,13 @@ public final class ScorebookSplitter {
                 for (MMLNoteEvent note : audible.get(slot)) {
                     checkCancelled();
                     checkMobileDuration(problems, source, "MOBILE_REST_LENGTH", previousEnd, note.getTickOffset() - previousEnd, note,
-                            "이 쉼표는 모바일 음길이로 정확히 표현할 수 없습니다. 뒤 음표의 시작 위치나 앞 음표의 끝 위치를 확인하세요.");
+                            text("Mobile scores cannot represent this rest exactly. Check the next note's start or the previous note's end.",
+                                    "이 쉼표는 모바일 음길이로 정확히 표현할 수 없습니다. 뒤 음표의 시작 위치나 앞 음표의 끝 위치를 확인하세요.",
+                                    "モバイルの音価でこの休符を正確に表せません。次の音の開始位置または直前の音の終了位置を確認してください。"));
                     checkMobileDuration(problems, source, "MOBILE_NOTE_LENGTH", note.getTickOffset(), note.getTick(), note,
-                            "이 음표의 길이를 모바일에서 정확히 표현할 수 없습니다. 음표 길이를 확인하세요.");
+                            text("Mobile scores cannot represent this note duration exactly. Check its length.",
+                                    "이 음표의 길이를 모바일에서 정확히 표현할 수 없습니다. 음표 길이를 확인하세요.",
+                                    "モバイルの音価でこの音符の長さを正確に表せません。音の長さを確認してください。"));
                     // These offsets only subdivide one held, same-pitch event. The
                     // original renderer can repair their notation without changing
                     // pitch, onset, duration, volume or external/manual connections.
@@ -624,14 +682,18 @@ public final class ScorebookSplitter {
                     if (!note.getPreservedTieOffsets().isEmpty()
                             && (long) (note.getPreservedTieOffsets().size() + 1) * 6 > note.getTick())
                         problems.add(problem(source, note.getTickOffset(), note.getEndTick(), note, "MOBILE_TIE_LENGTH",
-                                "이 음표는 이음줄 표기를 모두 유지하기에 너무 짧습니다. 음표 길이와 내부 이음줄을 확인하세요."));
+                                text("This note is too short to retain every slur. Check the duration and internal slurs.",
+                                        "이 음표는 이음줄 표기를 모두 유지하기에 너무 짧습니다. 음표 길이와 내부 이음줄을 확인하세요.",
+                                        "この音符はすべてのスラー表記を保持するには短すぎます。音の長さと内部のスラーを確認してください。")));
                     previousEnd = note.getEndTick();
                     lastNote = note;
                 }
                 // All selected parts must reach the same final tick, including
                 // silent parts and tails that contain zero-volume source events.
                 checkMobileDuration(problems, source, "MOBILE_TAIL_LENGTH", previousEnd, total - previousEnd, lastNote,
-                        "다른 파트와 끝을 맞추는 쉼표를 모바일에서 정확히 표현할 수 없습니다. 이 파트의 마지막 음표와 곡의 끝 위치를 확인하세요.");
+                        text("The final rest aligning this part with the others cannot be represented exactly. Check the last note and the end of the song.",
+                                "다른 파트와 끝을 맞추는 쉼표를 모바일에서 정확히 표현할 수 없습니다. 이 파트의 마지막 음표와 곡의 끝 위치를 확인하세요.",
+                                "ほかのパートと終了位置を合わせる休符を正確に表せません。このパートの最後の音符と曲の終了位置を確認してください。"));
             }
             return problems;
         }
@@ -671,10 +733,14 @@ public final class ScorebookSplitter {
             for (int tick = 0; tick < total;) {
                 checkCancelled();
                 int next = Measure.nextMeasure(score, tick, true);
-                if (next <= tick) throw new IllegalArgumentException("박자표에서 다음 마디를 계산하지 못했습니다.");
+                if (next <= tick) throw new IllegalArgumentException(text("Could not find the next bar from the time signature.",
+                        "박자표에서 다음 마디를 계산하지 못했습니다.",
+                        "拍子から次の小節を計算できませんでした。"));
                 if (next < total) { points.add(next); barLines.add(next); }
                 tick = next;
-                if (points.size() > 500000) throw new IllegalArgumentException("곡의 길이가 지원 범위를 넘습니다. 별도 구간으로 나누세요.");
+                if (points.size() > 500000) throw new IllegalArgumentException(text("The piece exceeds the supported length. Divide it into separate sections.",
+                        "곡의 길이가 지원 범위를 넘습니다. 별도 구간으로 나누세요.",
+                        "曲が対応する長さを超えています。別の区間に分けてください。"));
             }
             forbidden.sort(Comparator.comparingInt(a -> a[0]));
             List<int[]> merged = new ArrayList<>();
@@ -833,7 +899,9 @@ public final class ScorebookSplitter {
                     if (right == end) copy.setTieToNext(false);
                     crop.getMMLNoteEventList().add(copy);
                     if (end < total && (note.getEndTick() > end || note.isTieToNext() && note.getEndTick() == end))
-                        warnings.add(new Warning(slot, end, "긴 음 또는 이음줄을 여기서 나눕니다. 다음 장에서 새로 발음되며 게임의 장 전환 공백도 생깁니다."));
+                        warnings.add(new Warning(slot, end, text("A held note or slur is cut here. It will sound again after the game's page-turn pause.",
+                                "긴 음 또는 이음줄을 여기서 나눕니다. 다음 장에서 새로 발음되며 게임의 장 전환 공백도 생깁니다.",
+                                "ここで長い音またはスラーが分割されます。ゲームのページ切り替えの間を挟み、次のページで再発音します。")));
                 }
                 crops.add(crop);
             }
@@ -1114,22 +1182,30 @@ public final class ScorebookSplitter {
                     // rest/tempo fragment itself. Keep that real note as a navigation anchor,
                     // but do not invent an exact problem range from it.
                     problems.add(renderProblem(related, pageStart, -1, -1, entry.getNote(), "MOBILE_RENDER",
-                            "분할한 구간의 음길이·쉼표·템포를 모바일 악보로 바꾸지 못했습니다. 해당 파트의 음표와 템포 배치를 확인하세요."));
+                            text("Could not convert this range's note lengths, rests, or tempos to a mobile score. Check note and tempo placement.",
+                                    "분할한 구간의 음길이·쉼표·템포를 모바일 악보로 바꾸지 못했습니다. 해당 파트의 음표와 템포 배치를 확인하세요.",
+                                    "この区間の音の長さ、休符、テンポをモバイル楽譜に変換できません。音符とテンポの配置を確認してください。")));
                 }
                 if (!problems.isEmpty()) return List.copyOf(problems);
             }
             return List.of(renderProblem(slot, pageStart, -1, -1, null, "PAGE_VERIFY",
-                    "분할한 구간의 음표와 템포를 정확히 확인하지 못했습니다. 정확한 음표 위치를 특정하지 못했으므로 파트와 분할 설정을 확인하세요."));
+                    text("Could not verify this range's notes and tempos or identify the affected note. Check the part and split settings.",
+                            "분할한 구간의 음표와 템포를 정확히 확인하지 못했습니다. 정확한 음표 위치를 특정하지 못했으므로 파트와 분할 설정을 확인하세요.",
+                            "分割区間の音符とテンポを正確に確認できず、該当音符を特定できません。パートと分割設定を確認してください。")));
         }
 
         private String renderPart(MMLEventList crop, List<MMLTempoEvent> tempos, List<MMLEventList> related,
                 int initialTempo, int duration) throws MMLException, MMLExceptionList {
             String raw = MMLBuilder.create(crop).setNoTempoVZeroCombine().toMMLStringMusicQ(tempos, related);
             int used = new MelodyParser(raw).getLength();
-            if (used > duration) throw new RenderFailure("PAGE_LENGTH", "변환한 파트의 길이가 분할 끝을 넘었습니다. 음표와 템포 배치를 확인하세요.", -1, -1, null);
+            if (used > duration) throw new RenderFailure("PAGE_LENGTH", text("The converted part extends beyond the cut. Check note and tempo placement.",
+                    "변환한 파트의 길이가 분할 끝을 넘었습니다. 음표와 템포 배치를 확인하세요.",
+                    "変換後のパートが分割位置を超えています。音符とテンポの配置を確認してください。"), -1, -1, null);
             try { raw += new MMLTicks("r", duration - used, false).toMMLText(); }
             catch (MMLException failure) {
-                throw new RenderFailure("PAGE_TAIL_LENGTH", "분할한 장의 끝 쉼표를 모바일 음길이로 표현하지 못했습니다. 마지막 음표와 분할 위치를 확인하세요.",
+                throw new RenderFailure("PAGE_TAIL_LENGTH", text("The final rest on this page cannot be represented in mobile note lengths. Check the last note and cut position.",
+                        "분할한 장의 끝 쉼표를 모바일 음길이로 표현하지 못했습니다. 마지막 음표와 분할 위치를 확인하세요.",
+                        "ページ末尾の休符をモバイルの音価で表せません。最後の音符と分割位置を確認してください。"),
                         used, duration, crop.getLastNote());
             }
             String text = new MMLStringOptimizer(raw).setDisableNopt(!options.allowNopt()).optimizeGen2();
@@ -1141,25 +1217,33 @@ public final class ScorebookSplitter {
         }
 
         private void verifyNotes(MMLEventList expected, String text, int duration) throws MMLException {
-            if (new MelodyParser(text).getLength() != duration) throw new RenderFailure("PAGE_LENGTH", "쉼표를 포함한 파트 길이가 변환 전후에 달라졌습니다.", -1, -1, null);
+            if (new MelodyParser(text).getLength() != duration) throw new RenderFailure("PAGE_LENGTH", text("The part duration, including rests, changed during conversion.",
+                    "쉼표를 포함한 파트 길이가 변환 전후에 달라졌습니다.",
+                    "休符を含むパートの長さが変換前後で変わりました。"), -1, -1, null);
             MMLEventList parsed = new MMLEventList(text);
             var before = expected.getMMLNoteEventList().stream().filter(n -> n.getVelocity() > 0).toList();
             var after = parsed.getMMLNoteEventList().stream().filter(n -> n.getVelocity() > 0).toList();
             if (before.size() != after.size()) {
                 MMLNoteEvent missing = null;
                 for (int i = 0; i < before.size(); i++) if (i >= after.size() || !before.get(i).toString().equals(after.get(i).toString())) { missing = before.get(i); break; }
-                throw new RenderFailure("NOTE_VERIFY", "변환한 악보의 음표 수가 원본과 다릅니다. 해당 음표 주변을 확인하세요.",
+                throw new RenderFailure("NOTE_VERIFY", text("The note count differs from the original. Check the notes in this area.",
+                        "변환한 악보의 음표 수가 원본과 다릅니다. 해당 음표 주변을 확인하세요.",
+                        "元の楽譜と変換後の音符数が異なります。該当箇所を確認してください。"),
                         missing == null ? -1 : missing.getTickOffset(), missing == null ? -1 : missing.getEndTick(), missing);
             }
             for (int i = 0; i < before.size(); i++) {
                 var a = before.get(i); var b = after.get(i);
                 if (a.getNote() != b.getNote() || a.getTickOffset() != b.getTickOffset() || a.getTick() != b.getTick()
                         || a.getVelocity() != b.getVelocity() || a.isTieToNext() != b.isTieToNext())
-                    throw new RenderFailure("NOTE_VERIFY", "변환 전후의 음높이·시작 위치·길이·음량 또는 이음줄이 다릅니다. 해당 음표를 확인하세요.",
+                    throw new RenderFailure("NOTE_VERIFY", text("A note's pitch, start, duration, volume, or slur changed during conversion. Check the note.",
+                            "변환 전후의 음높이·시작 위치·길이·음량 또는 이음줄이 다릅니다. 해당 음표를 확인하세요.",
+                            "変換前後で音高、開始位置、長さ、音量、スラーのいずれかが変わりました。該当音符を確認してください。"),
                             a.getTickOffset(), a.getEndTick(), a);
                 if (!b.getPreservedTieOffsets().containsAll(a.getPreservedTieOffsets())
                         && (exactTieNotationSupported(a) || b.getPreservedTieOffsets().size() < a.getPreservedTieOffsets().size()))
-                    throw new RenderFailure("TIE_VERIFY", "음표 안의 이음줄 표기가 변환 전후에 달라졌습니다. 해당 음표의 이음줄을 확인하세요.",
+                    throw new RenderFailure("TIE_VERIFY", text("An internal slur changed during conversion. Check the note's slurs.",
+                            "음표 안의 이음줄 표기가 변환 전후에 달라졌습니다. 해당 음표의 이음줄을 확인하세요.",
+                            "音符内のスラー表記が変換前後で変わりました。該当音符のスラーを確認してください。"),
                             a.getTickOffset(), a.getEndTick(), a);
             }
         }
@@ -1186,7 +1270,9 @@ public final class ScorebookSplitter {
             for (String text : parts) for (MMLTempoEvent tempo : new MMLEventList(text).getGlobalTempoList()) {
                 if (tempo.getTickOffset() >= duration) continue;
                 Integer previous = actual.put(tempo.getTickOffset(), tempo.getTempo());
-                if (previous != null && previous != tempo.getTempo()) throw new RenderFailure("TEMPO_VERIFY", "같은 악보 안의 파트 템포가 충돌합니다. 이 위치의 템포 설정을 확인하세요.",
+                if (previous != null && previous != tempo.getTempo()) throw new RenderFailure("TEMPO_VERIFY", text("Parts in the same score have conflicting tempos. Check the tempo at this position.",
+                        "같은 악보 안의 파트 템포가 충돌합니다. 이 위치의 템포 설정을 확인하세요.",
+                        "同じ楽譜内で各パートのテンポが一致しません。この位置のテンポ設定を確認してください。"),
                         tempo.getTickOffset(), tempo.getTickOffset(), null);
             }
             List<MMLTempoEvent> parsedTempos = new ArrayList<>();
@@ -1194,7 +1280,9 @@ public final class ScorebookSplitter {
             TreeSet<Integer> ticks = new TreeSet<>(actual.keySet()); ticks.add(0);
             for (MMLTempoEvent tempo : expectedTempos) ticks.add(tempo.getTickOffset());
             for (int tick : ticks) if (MMLTempoEvent.searchOnTick(expectedTempos, tick) != MMLTempoEvent.searchOnTick(parsedTempos, tick))
-                throw new RenderFailure("TEMPO_VERIFY", "변환 전후에 템포가 적용되는 위치가 달라졌습니다. 이 위치의 템포 설정을 확인하세요.", tick, tick, null);
+                throw new RenderFailure("TEMPO_VERIFY", text("A tempo takes effect at a different position after conversion. Check the tempo at this position.",
+                        "변환 전후에 템포가 적용되는 위치가 달라졌습니다. 이 위치의 템포 설정을 확인하세요.",
+                        "変換後にテンポの適用位置が変わりました。この位置のテンポ設定を確認してください。"), tick, tick, null);
         }
         private static int firstEndingAfter(List<MMLNoteEvent> notes, int tick) {
             int low = 0, high = notes.size();

@@ -4,9 +4,12 @@
 
 package jp.fourthline.mabiicco.ui;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
@@ -23,6 +26,7 @@ import javax.swing.JPanel;
 import javax.swing.JViewport;
 import javax.swing.ToolTipManager;
 import javax.swing.event.MouseInputListener;
+import javax.swing.plaf.basic.BasicGraphicsUtils;
 
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.MabiIccoProperties;
@@ -195,6 +199,8 @@ public final class PianoRollView extends JPanel {
 	}
 
 	public void setViewportAndParent(JViewport viewport, IMMLManager mmlManager) {
+		// Boundary labels stay at the viewport edges. Blitting would copy them into the score on each scroll.
+		viewport.setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
 		this.viewport = viewport;
 		this.mmlManager = mmlManager;
 	}
@@ -446,14 +452,14 @@ public final class PianoRollView extends JPanel {
 		if (TieBoundarySettings.showLocalZones()) {
 			for (int boundary : tieSampleRegions.boundaries()) {
 				if (java.util.Arrays.stream(profile.mmlBoundaries()).noneMatch(value -> value == boundary))
-					paintBoundaryLine(g, boundary, "로컬 음원 " + noteName(boundary), new Color(105, 105, 105), true);
+					paintBoundaryLine(g, boundary, text("Local sample ", "로컬 음원 ", "ローカル音源 ") + noteName(boundary), new Color(105, 105, 105), true);
 			}
 		}
-		for (int boundary : profile.mmlBoundaries())
-			paintBoundaryLine(g, boundary, "음색 경계 " + noteName(boundary), TIE_WARNING_COLOR, false);
-		if (relativeInst != null && relativeInst.getProgram() == 1029 && "flute".equals(profile.instrumentKey())) {
-			// This extra transition is a provisional observed tie case, not a sample boundary.
-			paintBoundaryLine(g, 48, "연결음 추가 관측 o4c · 재검증 필요", TIE_OBSERVED_COLOR, true);
+		for (int boundary : profile.mmlBoundaries()) {
+			String label = text("Timbre boundary ", "음색 경계 ", "音色境界 ") + noteName(boundary);
+			if (profile.isUserConfirmedBoundary(boundary))
+				label += text(" (confirmed in-game)", " (게임 내 확인)", "（ゲーム内で確認）");
+			paintBoundaryLine(g, boundary, label, TIE_WARNING_COLOR, false);
 		}
 		g.dispose();
 	}
@@ -469,25 +475,31 @@ public final class PianoRollView extends JPanel {
 		g.setStroke(dotted ? new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] {2f, 5f}, 0f) : TIE_BOUNDARY_STROKE);
 		g.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 160));
 		g.drawLine(left, y, right, y);
-		int w = g.getFontMetrics().stringWidth(label);
+		FontMetrics font = g.getFontMetrics();
+		label = BasicGraphicsUtils.getClippedString(this, font, label, Math.max(0, right - left - 18));
+		int w = font.stringWidth(label);
 		int x = Math.max(left + 8, right - w - 10);
+		int baseline = y - 3;
 		g.setColor(new Color(255, 250, 242, 235));
-		g.fillRoundRect(x - 3, y - 15, w + 6, 15, 4, 4);
+		g.fillRoundRect(x - 3, baseline - font.getAscent(), w + 6, font.getHeight(), 4, 4);
 		g.setColor(color);
-		g.drawString(label, x, y - 3);
+		g.drawString(label, x, baseline);
 	}
 
 	private void paintBoundaryStatus(Graphics2D graphics) {
 		var profile = TieBoundarySettings.profileFor(relativeInst);
-		String text = profile.hasDefinition() ? profile.displayName() + " · 보고서 음색 경계 (옥타브 변화와 구분)"
-				: "음색 경계: 자료 없음 · 이음줄 메뉴에서 악기 지정";
+		String status = profile.hasDefinition() ? profile.displayName() + text(
+				" · Timbre boundaries (independent of octave shifts)", " · 음색 경계 (옥타브 변화와 구분)", "・音色境界（オクターブ変化とは別）")
+				: text("No timbre data · Choose an instrument in the Slurs menu", "음색 경계: 자료 없음 · 이음줄 메뉴에서 악기 지정", "音色境界データなし・スラーメニューで楽器を指定");
 		Graphics2D g = (Graphics2D) graphics.create();
+		FontMetrics font = g.getFontMetrics();
+		status = BasicGraphicsUtils.getClippedString(this, font, status, Math.max(0, viewport.getExtentSize().width - 16));
 		int x = viewport.getViewPosition().x + 8;
-		int y = viewport.getViewPosition().y + 18;
+		int top = viewport.getViewPosition().y + 5;
 		g.setColor(new Color(255, 255, 255, 225));
-		g.fillRoundRect(x - 3, y - 13, g.getFontMetrics().stringWidth(text) + 6, 17, 4, 4);
+		g.fillRoundRect(x - 3, top, font.stringWidth(status) + 6, font.getHeight(), 4, 4);
 		g.setColor(Color.DARK_GRAY);
-		g.drawString(text, x, y);
+		g.drawString(status, x, top + font.getAscent());
 		g.dispose();
 	}
 
@@ -532,7 +544,7 @@ public final class PianoRollView extends JPanel {
 			g.setColor(color);
 			g.draw(new CubicCurve2D.Double(x1, y1, x1 + 6, y1 + 15, x2 - 6, y2 + 15, x2, y2));
 			if (active) {
-				String label = observed.map(row -> "& " + (row.octaveShift() > 0 ? "+" : "") + row.octaveShift() + "옥")
+				String label = observed.map(row -> "& " + (row.octaveShift() > 0 ? "+" : "") + row.octaveShift() + text(" oct", "옥", "オクターブ"))
 						.orElse(warning ? "&△" : "&");
 				int x = (x1 + x2 - g.getFontMetrics().stringWidth(label)) / 2;
 				int y = (y1 + y2) / 2 + 15;
@@ -554,27 +566,33 @@ public final class PianoRollView extends JPanel {
 			MMLNoteEvent note = part.searchOnTickOffset(convertXtoTick(event.getX()));
 			if (note != null && note.getNote() == convertY2Note(event.getY())) {
 				if (selectNoteList != null && selectNoteList.size() > 1 && selectNoteList.stream().anyMatch(selected -> selected == note)) {
-					return "Alt+클릭: 선택 노트 사이 & 추가 · Alt+Shift+클릭 또는 오른쪽 메뉴: 선택 노트 사이 & 해제";
+					return text("Alt+click to link selected notes with &. Use Alt+Shift+click or the context menu to unlink them.",
+							"Alt+클릭: 선택 노트 사이 & 추가 · Alt+Shift+클릭 또는 오른쪽 메뉴: 선택 노트 사이 & 해제",
+							"Alt＋クリックで選択した音符を & で接続。Alt＋Shift＋クリックまたは右クリックメニューで解除します。");
 				}
 				MMLNoteEvent next = part.getTieSuccessor(note);
-				String text = note.isTieToNext() ? "Alt+클릭: & 이음줄 해제" : "Alt+클릭: 다음 노트와 & 연결";
-				if (next == null) return text + " (바로 이어지는 다음 노트 없음)";
-				if (note.hasDeferredTieTo(next)) return "음색 한계로 보류된 이음줄 · 음높이를 바꾸면 다시 판정합니다. Alt+Shift+클릭으로 해제";
+				String action = note.isTieToNext() ? text("Alt+click to remove the & link", "Alt+클릭: & 이음줄 해제", "Alt＋クリックで & の接続を解除")
+						: text("Alt+click to link to the next note with &", "Alt+클릭: 다음 노트와 & 연결", "Alt＋クリックで次の音符と & で接続");
+				if (next == null) return action + text(" (no adjacent next note)", " (바로 이어지는 다음 노트 없음)", "（直後に続く音符がありません）");
+				if (note.hasDeferredTieTo(next)) return text("Timbre limit: this link is suspended. Changing the pitch checks it again. Alt+Shift+click to remove it.",
+						"음색 한계로 보류된 이음줄 · 음높이를 바꾸면 다시 판정합니다. Alt+Shift+클릭으로 해제",
+						"音色の制限により接続を保留しています。音高を変えると再判定します。Alt＋Shift＋クリックで解除できます。");
 				if (!note.isTieToNext() && crossesInstrumentTieBoundary(note.getNote(), next.getNote()))
-					return "음색 한계 · 이 두 음은 이음줄로 연결할 수 없습니다.";
+					return text("Timbre limit: these two notes cannot be linked.", "음색 한계 · 이 두 음은 이음줄로 연결할 수 없습니다.", "音色の制限により、この2音は接続できません。");
 				var observation = measuredTie(part, note, relativeInst);
 				if (observation.isPresent()) {
 					int shift = observation.get().octaveShift();
-					return text + " · 게임 실측: 다음 음이 일반음보다 " + (shift > 0 ? "+" : "") + shift
-							+ "옥타브 (v10·t120·8분음표 두 음 연결 조건)";
+					return action + text(" · In-game octave shift of the next note: %s (two linked eighth notes at v10, t120)",
+							" · 게임 실측: 다음 음이 일반음보다 %s옥타브 (v10·t120·8분음표 두 음 연결 조건)",
+							"・ゲーム内実測：次の音のオクターブ差は %s（v10・t120で8分音符2つを接続）").formatted((shift > 0 ? "+" : "") + shift);
 				}
 				var profile = TieBoundarySettings.profileFor(relativeInst);
-				if (relativeInst != null && relativeInst.getProgram() == 1029 && "flute".equals(profile.instrumentKey()) && Math.min(note.getNote(), next.getNote()) < 48 && Math.max(note.getNote(), next.getNote()) >= 48)
-					return text + " · o4c 연결음 추가 관측: 인접 두 음에서 옥타브 차이가 관측됐으나 재검증이 필요합니다.";
-				if (crossesInstrumentTieBoundary(note.getNote(), next.getNote())) {
-					return text + " · 보고서의 음색 경계를 넘습니다. 이 조건의 이음줄 옥타브 변화까지 확인한 것은 아닙니다.";
+				if (profile.crosses(note.getNote(), next.getNote())) {
+					return action + text(" · Crosses a timbre boundary. The octave shift for this link is unverified.",
+							" · 음색 경계를 넘습니다. 이 조건에서의 옥타브 변화는 아직 확인되지 않았습니다.",
+							"・音色境界を越えています。この接続でのオクターブ変化は未検証です。");
 				}
-				return text + (profile.hasDefinition() ? "" : " · 이 악기의 경계 자료가 지정되지 않았습니다.");
+				return action + (profile.hasDefinition() ? "" : text(" · No boundary data is assigned to this instrument.", " · 이 악기의 경계 자료가 지정되지 않았습니다.", "・この楽器には境界データが設定されていません。"));
 			}
 		}
 		return null;

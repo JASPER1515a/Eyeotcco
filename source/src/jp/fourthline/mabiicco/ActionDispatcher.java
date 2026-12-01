@@ -4,6 +4,8 @@
 
 package jp.fourthline.mabiicco;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.Component;
 import java.awt.Frame;
 import java.awt.event.ActionEvent;
@@ -494,7 +496,9 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 			mainFrame.updateFileHistoryMenu();
 		} catch (IOException e) {
 			JOptionPane.showMessageDialog(mainFrame, AppResource.appText("fail.saveFile")
-					+ "\n" + e.getLocalizedMessage() + "\n다른 이름이나 쓰기 가능한 폴더로 다시 저장해 주세요.", "ERROR", JOptionPane.ERROR_MESSAGE);
+					+ "\n" + e.getLocalizedMessage() + text("\nTry saving under a different name or in a writable folder.",
+					        "\n다른 이름이나 쓰기 가능한 폴더로 다시 저장해 주세요.",
+					        "\n別の名前または書き込み可能なフォルダーに保存してください。"), "ERROR", JOptionPane.ERROR_MESSAGE);
 			return false;
 		} catch (Exception e) {
 			JOptionPane.showMessageDialog(mainFrame, AppResource.appText("fail.saveFile") + "\n" + e.getLocalizedMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);

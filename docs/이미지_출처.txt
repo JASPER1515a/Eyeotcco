@@ -17,7 +17,6 @@ Windows 실행 파일 아이콘
 eomneunbyeol-icon.ico → /eyeotcco/icon.ico 및 Eyeotcco.exe 아이콘 리소스
 
 Eyeotcco 영문 이름, 이엇꼬 한글 이름, 배경색, 글자 배치, 진행 상태와 화면 구성은 프로그램에서 그립니다.
-'하모닉뮤즈 전용'은 프로그램 정보에서 글자 구성 요소로 표시하며 이미지 파일에 합성하지 않았습니다.
 첨부 README 및 generation-prompts.txt는 원본 이미지의 설명 자료로 참고했으며, 프로그램 실행 지시로 사용하지 않았습니다.
 
 기반 프로그램: MabiIcco 1.5.12

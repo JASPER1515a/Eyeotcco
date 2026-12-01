@@ -35,6 +35,7 @@ import jp.fourthline.mmlTools.core.ResourceLoader;
 
 public final class MabiIccoProperties {
 	private final PreloadedProperties properties = new PreloadedProperties();
+	public final Property<String> language = new StringProperty(AppLanguage.PROPERTY, AppLanguage.SYSTEM.code);
 
 	private static final MabiIccoProperties instance = new MabiIccoProperties();
 	private final static String CONFIG_FILE = ".mabiicco.config";
@@ -44,7 +45,10 @@ public final class MabiIccoProperties {
 	private static final String RECENT_FILE = "app.recent_file";
 
 	/** DLSファイル */
-	private final StringProperty dls_file = new StringProperty("app.dls_file", AppResource.appText("default.dls_file"));
+	private static final String BUNDLED_DLS = "@bundled-soundbank";
+	private final String bundledDlsPath = System.getProperty("eyeotcco.bundledSoundbank");
+	private final StringProperty dls_file = new StringProperty("app.dls_file", bundledDlsPath == null
+			? AppResource.appText("default.dls_file") : BUNDLED_DLS);
 
 	/** ウィンドウ最大化 */
 	public final Property<Boolean> windowMaximize = new BooleanProperty("window.maximize", false);
@@ -196,7 +200,9 @@ public final class MabiIccoProperties {
 		String[] filenames = str.split(",", DLSLoader.DLS_LOAD_LIMIT);
 		ArrayList<File> fileArray = new ArrayList<>();
 		for (String filename : filenames) {
-			if (filename.toLowerCase().endsWith(".dls")) {
+			if (BUNDLED_DLS.equals(filename) && bundledDlsPath != null) {
+				fileArray.add(new File(bundledDlsPath));
+			} else if (filename.toLowerCase().endsWith(".dls")) {
 				fileArray.add(new File(filename));
 			}
 		}
@@ -208,7 +214,8 @@ public final class MabiIccoProperties {
 			StringBuilder sb = new StringBuilder();
 			if (fileArray.size() > 0) {
 				for (File file : fileArray) {
-					sb.append(file.getPath()).append(',');
+					// The app can be renamed, relocated, or installed in a path containing commas.
+					sb.append(file.getPath().equals(bundledDlsPath) ? BUNDLED_DLS : file.getPath()).append(',');
 				}
 				sb.deleteCharAt(sb.length()-1);
 			}

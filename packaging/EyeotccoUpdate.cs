@@ -103,6 +103,19 @@ internal static class EyeotccoUpdate {
         }
         return false;
     }
+    static string DisplayLanguage(string root) {
+        // The editor writes ui.language with java.util.Properties.store.
+        string config = Path.Combine(root, "user-data", ".mabiicco.config");
+        try {
+            foreach (string line in File.ReadLines(config)) {
+                Match setting = Regex.Match(line, @"^\s*ui\.language\s*[=:]\s*(en|ko|ja)\s*$");
+                if (setting.Success) return setting.Groups[1].Value;
+            }
+        } catch (IOException) {
+        } catch (UnauthorizedAccessException) {
+        }
+        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+    }
     static void OpenDefaultApps() {
         try {
             using (Process.Start(new ProcessStartInfo("ms-settings:defaultapps") {
@@ -110,8 +123,19 @@ internal static class EyeotccoUpdate {
                 Verb = "open"
             })) {}
         } catch (Win32Exception) {
-            MessageBox.Show("Windows 설정을 열 수 없습니다. Windows 키와 I를 함께 누른 뒤 앱 > 기본 앱에서 .mmi를 검색하고 이엇꼬를 선택하세요.",
-                "이엇꼬", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            string message;
+            switch (DisplayLanguage(AppDomain.CurrentDomain.BaseDirectory)) {
+                case "ko":
+                    message = "Windows 설정을 열 수 없습니다. Windows 키와 I를 함께 누른 뒤 앱 > 기본 앱에서 .mmi를 검색하고 이엇꼬를 선택하세요.";
+                    break;
+                case "ja":
+                    message = "Windows の設定を開けませんでした。Windows キーと I を同時に押し、「アプリ」→「既定のアプリ」で .mmi を検索して Eyeotcco を選択してください。";
+                    break;
+                default:
+                    message = "Windows Settings could not be opened. Press Windows + I, go to Apps > Default apps, search for .mmi and select Eyeotcco.";
+                    break;
+            }
+            MessageBox.Show(message, "Eyeotcco", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 

@@ -5,6 +5,7 @@
 package jp.fourthline.mabiicco.ui;
 
 import static jp.fourthline.mabiicco.AppResource.appText;
+import static jp.fourthline.mabiicco.AppLanguage.text;
 
 import java.awt.BorderLayout;
 import java.awt.EventQueue;
@@ -20,6 +21,7 @@ import javax.swing.JPanel;
 import javax.swing.border.EmptyBorder;
 
 import jp.fourthline.mabiicco.ActionDispatcher;
+import jp.fourthline.mabiicco.AppLanguage;
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.IEditStateObserver;
 import jp.fourthline.mabiicco.MabiIccoProperties;
@@ -57,6 +59,8 @@ import javax.swing.JComponent;
 import javax.swing.JMenuBar;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
+import javax.swing.ButtonGroup;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JSeparator;
 import javax.swing.KeyStroke;
 import javax.swing.JToolBar;
@@ -386,6 +390,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		/************************* Setting Menu *************************/
 		JMenu settingMenu = new JMenu(appText("menu.setting"));
 		menuBar.add(settingMenu);
+		settingMenu.add(createLanguageMenu(appProperties.language, listener));
 		// 表示に関わる設定
 		UIUtils.createGroupMenu(settingMenu, "menu.noteHeight", appProperties.pianoRollNoteHeight);
 		UIUtils.createGroupMenu(settingMenu, "menu.scale_color", appProperties.scaleColor);
@@ -452,6 +457,27 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		public int getAsInt() {
 			return this.index;
 		}
+	}
+
+	static JMenu createLanguageMenu(MabiIccoProperties.Property<String> preference, ActionListener listener) {
+		JMenu menu = new JMenu(text("Language", "언어", "言語"));
+		menu.setName("eyeotcco.language");
+		ButtonGroup group = new ButtonGroup();
+		AppLanguage selected = AppLanguage.fromCode(preference.get());
+		for (AppLanguage language : AppLanguage.values()) {
+			JRadioButtonMenuItem item = new JRadioButtonMenuItem(language.menuLabel(), language == selected);
+			item.setFont(language.font(item.getFont().getStyle(), item.getFont().getSize()));
+			item.addActionListener(event -> {
+				if (language != AppLanguage.fromCode(preference.get())) {
+					preference.set(language.code);
+					listener.actionPerformed(new ActionEvent(item, ActionEvent.ACTION_PERFORMED,
+							ActionDispatcher.SHOW_RESTART_DIALOG));
+				}
+			});
+			menu.add(item);
+			group.add(item);
+		}
+		return menu;
 	}
 
 	/**
@@ -531,7 +557,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		tools.add(bottom, BorderLayout.CENTER);
 
 		JLabel brand = new JLabel("<html><b style='font-size:15px'>" + EyeotccoBrand.NAME
-				+ "</b><br><span style='font-size:10px'>" + EyeotccoBrand.KOREAN_NAME + " · "
+				+ "</b><br><span style='font-size:10px'>" + text("", EyeotccoBrand.KOREAN_NAME + " · ", "")
 				+ EyeotccoBrand.VERSION + "</span></html>",
 				EyeotccoBrand.icon(36), JLabel.LEFT);
 		brand.setName("eyeotcco.brand");
@@ -559,26 +585,26 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		top.add(timeBox);
 
 		JToolBar actions = toolGroup();
-		JButton verify = new JButton("전체 검사", new EyeotccoIcon("check"));
+		JButton verify = new JButton(text("Check all tracks", "전체 검사", "全トラックを検査"), new EyeotccoIcon("check"));
 		verify.setName("eyeotcco.validate");
-		verify.setToolTipText("모든 트랙의 내보내기·이음줄 오류를 검사합니다.");
+		verify.setToolTipText(text("Check every track for export and slur errors.", "모든 트랙의 내보내기·이음줄 오류를 검사합니다.", "全トラックの書き出しエラーとスラーを検査します。"));
 		verify.setFocusable(false);
 		verify.setMargin(new Insets(6, 11, 6, 11));
 		verify.addActionListener(event -> ScoreValidationDialog.show(this, mmlSeqView));
 		noplayFunctions.add(new PlayStateComponent<>(verify));
 		actions.add(verify);
-		JButton export = new PrimaryButton("모바일 내보내기", new EyeotccoIcon("export"));
+		JButton export = new PrimaryButton(text("Mobile export", "모바일 내보내기", "モバイル用に書き出し"), new EyeotccoIcon("export"));
 		export.setName("eyeotcco.export");
-		export.setToolTipText("전체 오류 검사를 거쳐 마비노기 모바일 MML을 내보냅니다.");
+		export.setToolTipText(text("Check all tracks and export MML for Mabinogi Mobile.", "전체 오류 검사를 거쳐 마비노기 모바일 MML을 내보냅니다.", "全トラックを検査してマビノギモバイル用の MML を書き出します。"));
 		export.setFocusable(false);
 		export.setMargin(new Insets(6, 11, 6, 11));
 		export.setActionCommand(ActionDispatcher.OTHER_MML_EXPORT);
 		export.addActionListener(listener);
 		noplayFunctions.add(new PlayStateComponent<>(export));
 		actions.add(export);
-		JButton scorebook = new JButton("악보집 분할", new EyeotccoIcon("split"));
+		JButton scorebook = new JButton(text("Split scorebook", "악보집 분할", "楽譜集を分割"), new EyeotccoIcon("split"));
 		scorebook.setName("eyeotcco.scorebook");
-		scorebook.setToolTipText("자동 분할 또는 직접 고른 자르기 위치로 모든 선택 파트를 함께 나눕니다.");
+		scorebook.setToolTipText(text("Split selected parts together at automatic or manual cut positions.", "자동 분할 또는 직접 고른 자르기 위치로 모든 선택 파트를 함께 나눕니다.", "選択した全パートを、自動または手動で指定した位置で一緒に分割します。"));
 		scorebook.setFocusable(false);
 		scorebook.setMargin(new Insets(6, 11, 6, 11));
 		scorebook.addActionListener(event -> ScorebookExportDialog.show(this));
@@ -587,7 +613,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		top.add(actions);
 
 		JToolBar edit = toolGroup();
-		edit.add(toolLabel("편집"));
+		edit.add(toolLabel(text("Edit", "편집", "編集")));
 		editToolButton = UIUtils.createGroupJToggleButton(edit, EditTool.values(), EditTool.NORMAL);
 		String[] editIcons = {"select", "split", "glue"};
 		for (int i = 0; i < editToolButton.size(); i++) {
@@ -601,7 +627,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		}
 		bottom.add(edit);
 		JToolBar duration = toolGroup();
-		duration.add(toolLabel("길이"));
+		duration.add(toolLabel(text("Length", "길이", "音価")));
 		noteTypeSelect.setFocusable(false);
 		noteTypeSelect.addActionListener(this);
 		noteTypeSelect.setSelectedItem(NoteAlign.DEFAULT_ALIGN);
@@ -610,7 +636,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		duration.add(noteTypeSelect);
 		bottom.add(duration);
 		JToolBar display = toolGroup();
-		display.add(toolLabel("보기"));
+		display.add(toolLabel(text("View", "보기", "表示")));
 		paintModeSelect.setFocusable(false);
 		paintModeSelect.addActionListener(this);
 		paintModeSelect.setSelectedItem( mmlSeqView.getPaintMode() );
@@ -620,7 +646,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		createToolButton(display, "view.scale.down", ActionDispatcher.VIEW_SCALE_DOWN, false);
 		bottom.add(display);
 		JToolBar measures = toolGroup();
-		measures.add(toolLabel("마디"));
+		measures.add(toolLabel(text("Measure", "마디", "小節")));
 		createToolButton(measures, "menu.addMeasure", ActionDispatcher.ADD_MEASURE, true);
 		createToolButton(measures, "menu.removeMeasure", ActionDispatcher.REMOVE_MEASURE, true);
 		createToolButton(measures, "menu.addBeat", ActionDispatcher.ADD_BEAT, true);
@@ -633,10 +659,10 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		bottom.add(clipboard);
 		JToolBar monitors = toolGroup();
 		var soundMonitor = new LevelMonitor();
-		soundMonitor.setToolTipText("출력 레벨");
+		soundMonitor.setToolTipText(text("Output level", "출력 레벨", "出力レベル"));
 		monitors.add(soundMonitor);
 		var ployMonitor = PolyphonyMonitor.getInstance().getTextField();
-		ployMonitor.setToolTipText("현재 발음 수");
+		ployMonitor.setToolTipText(text("Active voices", "현재 발음 수", "現在の発音数"));
 		monitors.add(ployMonitor);
 		bottom.add(monitors);
 		return tools;

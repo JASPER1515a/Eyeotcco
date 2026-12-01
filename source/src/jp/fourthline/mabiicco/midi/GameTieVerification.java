@@ -21,7 +21,9 @@ public final class GameTieVerification {
     /** All bundled cases came from one reviewed capture at these exact timings. */
     public static final int BUNDLED_TEMPO = 120;
     public static final int BUNDLED_NOTE_TICKS = 48;
-    public static final String BUNDLED_SCOPE = "단회 녹음 검토 · v10 · t120 · 8분음표 두 음";
+    public static final String BUNDLED_SCOPE = jp.fourthline.mabiicco.AppLanguage.text(
+            "Single recording · v10 · t120 · two eighth notes", "단회 녹음 검토 · v10 · t120 · 8분음표 두 음",
+            "録音1回での検証 · v10 · t120 · 8分音符2個");
     public enum Status { UNKNOWN, VERIFIED_CASES_AVAILABLE }
     public enum Classification { UNKNOWN, NO_DETECTED_SHIFT, OCTAVE_UP, OCTAVE_DOWN, OTHER_SHIFT }
     public enum Direction { UP, DOWN }
@@ -87,7 +89,7 @@ public final class GameTieVerification {
     // Single capture only: v10, t120, 0.25 seconds (48 ticks) per note. A caller
     // must check both note lengths/volumes and tempo events before applying a
     // result to a score. Other timing, anchors and longer chains remain untested.
-    // MML 48 is provisional and is intentionally absent from this accepted table.
+    // The confirmed timbre boundary at MML 48 has no measured octave-shift row.
     // Fifty cents is an octave-classification tolerance, not a confidence bound.
     private static final String BUILTIN_TSV = """
             # GameTieVerification TSV v1

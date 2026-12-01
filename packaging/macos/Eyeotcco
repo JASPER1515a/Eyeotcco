@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+
+contents=$(CDPATH= cd "$(dirname "$0")/.." && pwd -P)
+resources="$contents/Resources"
+data="$HOME/Library/Application Support/Eyeotcco"
+preferred=$(/usr/bin/defaults read -g AppleLanguages 2>/dev/null | /usr/bin/sed -n '2{s/^[[:space:]"]*//;s/[^A-Za-z].*$//;p;}')
+case "$preferred" in
+    ko|ja|en|'') ;;
+    *) preferred=en ;;
+esac
+
+# A runtime produced by jlink is already matched to the app's architecture.
+runtime="$contents/runtime"
+if [ ! -x "$runtime/bin/java" ]; then
+    runtime=$(/usr/libexec/java_home -F -v 17 2>/dev/null) || runtime=${JAVA_HOME:-}
+    if [ ! -x "$runtime/bin/java" ] || ! grep -Eq '^JAVA_VERSION="17([.+-]|")' "$runtime/release"; then
+        case "$preferred" in
+            ko) message='이엇꼬를 실행하려면 이 Mac에 맞는 Eclipse Temurin JDK 17을 설치한 뒤 앱을 다시 여세요.' ;;
+            ja) message='この Mac に対応する Eclipse Temurin JDK 17 をインストールしてから、Eyeotcco をもう一度開いてください。' ;;
+            *) message='Install Eclipse Temurin JDK 17 for this Mac, then open Eyeotcco again.' ;;
+        esac
+        /usr/bin/osascript - "$message" <<'APPLESCRIPT'
+on run args
+    display alert "Eyeotcco" message (item 1 of args)
+end run
+APPLESCRIPT
+        exit 1
+    fi
+fi
+
+mkdir -p "$data"
+app="$resources/app"
+classpath="$resources/updater:$app/Eyeotcco.jar:$app/MabiIcco.jar:$app/lib/commons-compress/*:$app/lib/flatlaf/*"
+set -- -cp "$classpath" MacUpdate "$@"
+if [ -n "$preferred" ]; then
+    set -- "-Duser.language.display=$preferred" "$@"
+fi
+exec "$runtime/bin/java" "@$resources/java-options" \
+    "-Xdock:name=Eyeotcco" "-Xdock:icon=$resources/Eyeotcco.icns" \
+    "-Deyeotcco.bundle=${contents%/Contents}" \
+    "-Deyeotcco.bundledSoundbank=$resources/soundpack/Eopneunbyeol.dls" \
+    "-Dapp.path=$data" "$@"

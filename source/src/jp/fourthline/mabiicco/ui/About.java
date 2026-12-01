@@ -4,6 +4,8 @@
 
 package jp.fourthline.mabiicco.ui;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -61,7 +63,7 @@ public final class About {
 	}
 
 	public void show(Frame parentFrame) {
-		JOptionPane.showMessageDialog(parentFrame, createBrandPanel(), EyeotccoBrand.TITLE + " 정보", JOptionPane.PLAIN_MESSAGE);
+		JOptionPane.showMessageDialog(parentFrame, createBrandPanel(), text("About Eyeotcco", "이엇꼬 정보", "Eyeotcco について"), JOptionPane.PLAIN_MESSAGE);
 	}
 
 	/** Branded information content, separated from its dialog for visual verification. */
@@ -72,31 +74,32 @@ public final class About {
 		if (icon != null) panel.add(new JLabel(icon), BorderLayout.WEST);
 		JPanel text = new JPanel();
 		text.setLayout(new javax.swing.BoxLayout(text, javax.swing.BoxLayout.Y_AXIS));
-		JLabel name = new JLabel(EyeotccoBrand.NAME + "  ·  " + EyeotccoBrand.KOREAN_NAME);
+		JLabel name = new JLabel(EyeotccoBrand.TITLE);
 		name.setFont(name.getFont().deriveFont(java.awt.Font.BOLD, 24f));
 		text.add(name);
 		text.add(javax.swing.Box.createVerticalStrut(8));
-		text.add(new JLabel(EyeotccoBrand.VERSION + "  ·  음표를 잇는 음악 편집기"));
-		text.add(javax.swing.Box.createVerticalStrut(5));
-		text.add(new JLabel("하모닉뮤즈 전용"));
+		text.add(new JLabel(EyeotccoBrand.VERSION + "  ·  " + text("MML score editor", "음표를 잇는 음악 편집기", "MML楽譜エディター")));
 		text.add(javax.swing.Box.createVerticalStrut(16));
 		JLabel editionCredit = new JLabel(EyeotccoBrand.ORIGIN_NOTICE);
 		editionCredit.setFont(editionCredit.getFont().deriveFont(java.awt.Font.BOLD));
 		text.add(editionCredit);
 		text.add(javax.swing.Box.createVerticalStrut(5));
 		text.add(new JLabel(EyeotccoBrand.SUPPORT_NOTICE));
-		var support = new javax.swing.JButton("없는별 GitHub Issues 열기");
+		var support = new javax.swing.JButton(text("Open GitHub Issues", "없는별 GitHub Issues 열기", "GitHub Issues を開く"));
 		support.setToolTipText(EyeotccoBrand.SUPPORT_URL);
 		support.addActionListener(event -> {
 			try {
 				java.awt.Desktop.getDesktop().browse(java.net.URI.create(EyeotccoBrand.SUPPORT_URL));
 			} catch (IOException | UnsupportedOperationException | SecurityException ex) {
-				JOptionPane.showMessageDialog(panel, EyeotccoBrand.SUPPORT_URL, "없는별 GitHub", JOptionPane.INFORMATION_MESSAGE);
+				JOptionPane.showMessageDialog(panel, EyeotccoBrand.SUPPORT_URL, "GitHub Issues", JOptionPane.INFORMATION_MESSAGE);
 			}
 		});
 		text.add(support);
-		text.add(new JLabel("음색 경계 자료 · EarlGreyPie, 음색 경계 실측 보고서 (2026-11-01)"));
-		text.add(new JLabel("이음줄 편집 · 연결음 미리듣기 · 내보내기 오류 검증"));
+		text.add(new JLabel(text("Timbre boundaries · EarlGreyPie, Timbre Boundary Measurement Report (2026-11-01)",
+				"음색 경계 자료 · EarlGreyPie, 음색 경계 실측 보고서 (2026-11-01)",
+				"音色境界データ · EarlGreyPie『音色境界の実測レポート』(2026-11-01)")));
+		text.add(new JLabel(text("Edit ties and slurs · Preview connected notes · Check for export errors",
+				"이음줄 편집 · 연결음 미리듣기 · 내보내기 오류 검증", "タイ・スラーの編集 · 連結音の試聴 · 書き出しエラーの検査")));
 		text.add(javax.swing.Box.createVerticalStrut(10));
 		JLabel runtime = new JLabel("Java " + AppResource.getRuntimeVersion());
 		runtime.setFont(runtime.getFont().deriveFont(11f));

@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco.tie;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -13,11 +15,18 @@ import javax.swing.ImageIcon;
 public final class EyeotccoBrand {
     public static final String NAME = "Eyeotcco";
     public static final String KOREAN_NAME = "이엇꼬";
-    public static final String VERSION = "Beta " + EyeotccoBrand.class.getPackage().getImplementationVersion();
-    public static final String ORIGIN_NOTICE = "이 프로그램은 fourthline이 제작한 MabiIcco를 기반으로 한 비공식 파생 버전입니다.";
-    public static final String SUPPORT_NOTICE = "파생 버전에 관한 문의 및 버그 신고는 없는별(깃허브 홈페이지)로 보내 주세요.";
+    public static final String LOCAL_NAME = text(NAME, KOREAN_NAME, NAME);
+    private static final String SERIES = EyeotccoBrand.class.getPackage().getSpecificationVersion();
+    public static final String VERSION = SERIES == null ? text("Development", "개발 버전", "開発版")
+            : SERIES + " " + text("Beta", "베타", "ベータ");
+    public static final String ORIGIN_NOTICE = text("Eyeotcco is an unofficial fork of MabiIcco by fourthline.",
+            "이 프로그램은 fourthline이 제작한 MabiIcco를 기반으로 한 비공식 파생 버전입니다.",
+            "本ソフトは fourthline 氏の MabiIcco を基にした非公式の派生版です。");
+    public static final String SUPPORT_NOTICE = text("For questions and bug reports about Eyeotcco, contact JASPER1515a on GitHub.",
+            "파생 버전에 관한 문의 및 버그 신고는 없는별(깃허브 홈페이지)로 보내 주세요.",
+            "派生版に関するお問い合わせや不具合の報告は、GitHub の JASPER1515a までお寄せください。");
     public static final String SUPPORT_URL = "https://github.com/JASPER1515a/Eyeotcco/issues";
-    public static final String TITLE = NAME + " · " + KOREAN_NAME;
+    public static final String TITLE = text(NAME, NAME + " · " + KOREAN_NAME, NAME);
     public static final Color FOREST = new Color(31, 59, 49);
     public static final Color CREAM = new Color(249, 247, 238);
     public static final Color GOLD = new Color(242, 199, 78);

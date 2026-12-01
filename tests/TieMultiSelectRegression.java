@@ -5,12 +5,15 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import javax.sound.midi.Sequencer;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 
 import jp.fourthline.mabiicco.IEditStateObserver;
+import jp.fourthline.mabiicco.midi.GameInstrumentBoundaries;
+import jp.fourthline.mabiicco.midi.GameTieVerification;
 import jp.fourthline.mabiicco.midi.IPlayNote;
 import jp.fourthline.mabiicco.midi.InstClass;
 import jp.fourthline.mabiicco.midi.MabiDLS;
@@ -129,6 +132,63 @@ public final class TieMultiSelectRegression {
     }
 
     private static void run() throws Exception {
+        test("flute boundary starts at o4c and preserves the original report data", () -> {
+            var flute = GameInstrumentBoundaries.forProgram(1029);
+            check(Arrays.equals(flute.mmlBoundaries(), new int[]{48, 63, 75}),
+                    "piano-roll boundaries must include o4c and both reported flute boundaries");
+            check(Arrays.equals(flute.reportMidiBoundaries(), new int[]{75, 87}),
+                    "the additional in-game observation must not alter the original report");
+            check(flute.isUserConfirmedBoundary(48) && !flute.isUserConfirmedBoundary(63) &&
+                    !flute.isUserConfirmedBoundary(75), "only o4c is attributed to the user's in-game confirmation");
+            check(flute.crosses(47, 48) && flute.crosses(48, 47), "o3b to o4c crosses in either direction");
+            check(flute.crosses(46, 49) && flute.crosses(49, 46), "a wider interval spans the same boundary");
+            check(!flute.crosses(46, 47) && !flute.crosses(47, 46), "both notes stay in the lower zone");
+            check(!flute.crosses(48, 49) && !flute.crosses(49, 48), "o4c belongs to the upper zone");
+            check(!flute.crosses(48, 48), "a tie on the boundary note remains legal");
+            check(!GameInstrumentBoundaries.forProgram(1045).crosses(47, 48),
+                    "piano must not inherit the flute correction");
+            var violin = GameInstrumentBoundaries.forProgram(1046);
+            check(violin.crosses(47, 48) && !violin.isUserConfirmedBoundary(48),
+                    "violin retains its independently reported boundary at o4c");
+            check(GameTieVerification.loadBundled().observations().stream().noneMatch(observation ->
+                    observation.logicalProgram() == 1029 && Math.min(observation.fromMml(), observation.toMml()) == 47
+                    && Math.max(observation.fromMml(), observation.toMml()) == 48),
+                    "no measured octave-shift observation was supplied for this timbre boundary");
+        });
+        test("flute octave edits defer and restore only the requested o3b/o4c slurs", () -> {
+            Fixture f = new Fixture("o3a+4b4>c4c+4c4<b4a+4a4");
+            f.manager.getActiveTrack().setProgram(1029);
+            f.roll.setRelativeInst(new InstClass("Flute", 0, 1029, null));
+            f.select(0, 1, 2, 3, 4, 5, 6);
+            f.click(0);
+            check(f.flags().equals("10110100"), "only the ascending and descending crossings are skipped");
+            check(f.note(1).hasDeferredTieTo(f.note(2)) && f.note(4).hasDeferredTieTo(f.note(5)),
+                    "both blocked gestures retain their exact targets");
+            f.editor.octaveUp();
+            check(f.flags().equals("11111100"), "both requested crossings restore at o4b/o5c");
+            f.editor.octaveDown();
+            check(f.flags().equals("10110100"), "returning to the original octave defers the crossings again");
+            check(!f.note(6).hasDeferredTieTo(f.note(7)), "the unselected outgoing edge was never requested");
+        });
+        test("pasting into a flute filters o3b/o4c slurs without changing the clipboard", () -> {
+            var clipboard = new MMLEventList("o3a+4&o3b4&o4c4&o4c+4&o4c4&o3b4&o3a+4");
+            String source = clipboard.getInternalMMLString();
+            Fixture destination = new Fixture("");
+            destination.manager.getActiveTrack().setProgram(1029);
+            Method paste = MMLEditor.class.getDeclaredMethod("pasteNotes", MMLEventList.class, long.class);
+            paste.setAccessible(true);
+            paste.invoke(destination.editor, clipboard, 0L);
+            check(destination.flags().equals("1011010"), "both crossing directions are removed; neighboring slurs survive");
+            check(!destination.note(1).hasDeferredTieTo(destination.note(2)) &&
+                    !destination.note(4).hasDeferredTieTo(destination.note(5)), "filtered paste edges stay removed");
+            check(source.equals(clipboard.getInternalMMLString()), "copying between instruments leaves the source intact");
+        });
+        test("scrolling redraws pinned timbre labels for the new view", () -> {
+            Fixture f = new Fixture("o4c4d4e4");
+            JViewport viewport = (JViewport) f.roll.getParent();
+            check(viewport.getScrollMode() == JViewport.SIMPLE_SCROLL_MODE,
+                    "A piano roll with viewport-relative labels must not copy scrolled pixels");
+        });
         test("paste checks only new edges against the current instrument, with one undo and redo", () -> {
             Fixture destination = new Fixture("o3d4&o3e4");
             destination.manager.getActiveTrack().setProgram(1045);

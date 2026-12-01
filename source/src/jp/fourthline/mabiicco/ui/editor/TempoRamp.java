@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco.ui.editor;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.util.ArrayList;
 import java.util.List;
 import jp.fourthline.mmlTools.MMLEvent;
@@ -18,15 +20,17 @@ final class TempoRamp {
         int step(int beatTicks) {
             int base = beatRelative ? beatTicks : 4 * MMLTickTable.TPQN;
             if (base % divisor != 0 || base / divisor < MMLTicks.minimumTick())
-                throw new IllegalArgumentException("이 박자표에서는 간격이 너무 짧습니다. 더 긴 간격을 선택하세요.");
+                throw new IllegalArgumentException(text("This spacing is too short for the time signature. Select a longer interval.",
+                        "이 박자표에서는 간격이 너무 짧습니다. 더 긴 간격을 선택하세요.",
+                        "この拍子では間隔が短すぎます。より長い間隔を選んでください。"));
             return base / divisor;
         }
     }
 
-    static final List<Grid> GRIDS = List.of(new Grid("2분음표", 2, false), new Grid("4분음표", 4, false),
-            new Grid("8분음표", 8, false), new Grid("16분음표", 16, false), new Grid("32분음표", 32, false),
-            new Grid("64분음표", 64, false), new Grid("1박", 1, true), new Grid("1박의 1/2", 2, true),
-            new Grid("1박의 1/4", 4, true), new Grid("1박의 1/8", 8, true));
+    static final List<Grid> GRIDS = List.of(new Grid(text("Half note", "2분음표", "2分音符"), 2, false), new Grid(text("Quarter note", "4분음표", "4分音符"), 4, false),
+            new Grid(text("Eighth note", "8분음표", "8分音符"), 8, false), new Grid(text("Sixteenth note", "16분음표", "16分音符"), 16, false), new Grid(text("32nd note", "32분음표", "32分音符"), 32, false),
+            new Grid(text("64th note", "64분음표", "64分音符"), 64, false), new Grid(text("1 beat", "1박", "1拍"), 1, true), new Grid(text("1/2 beat", "1박의 1/2", "1/2拍"), 2, true),
+            new Grid(text("1/4 beat", "1박의 1/4", "1/4拍"), 4, true), new Grid(text("1/8 beat", "1박의 1/8", "1/8拍"), 8, true));
 
     private record Span(int start, int step, int firstRow) {}
     private final List<Span> spans = new ArrayList<>();
@@ -35,21 +39,21 @@ final class TempoRamp {
 
     static int position(MMLScore score, int bar, int beat) {
         int lastBar = new Measure(score, MMLEvent.MAX_TICK - 1).getMeasure() + 1;
-        if (bar < 1 || bar > lastBar) throw new IllegalArgumentException("악보에서 지정할 수 있는 마디 범위를 벗어났습니다.");
+        if (bar < 1 || bar > lastBar) throw new IllegalArgumentException(text("The bar is outside the score's range.", "악보에서 지정할 수 있는 마디 범위를 벗어났습니다.", "指定できる小節の範囲を超えています。"));
         int head = TimeSignature.measureToTick(score, bar - 1);
         Measure meter = new Measure(score, head);
         if (beat < 1 || beat > meter.getNumTime())
-            throw new IllegalArgumentException(bar + "마디는 " + meter.getNumTime() + "박까지 지정할 수 있습니다.");
+            throw new IllegalArgumentException(text("Bar %d has only %d beats.", "%d마디는 %d박까지 지정할 수 있습니다.", "%d小節は%d拍まで指定できます。").formatted(bar, meter.getNumTime()));
         int tick = head + (beat - 1) * meter.getBeatTick();
-        if (tick >= MMLEvent.MAX_TICK) throw new IllegalArgumentException("악보의 최대 길이를 벗어났습니다.");
+        if (tick >= MMLEvent.MAX_TICK) throw new IllegalArgumentException(text("The position exceeds the maximum score length.", "악보의 최대 길이를 벗어났습니다.", "楽譜の最大長を超えています。"));
         return tick;
     }
 
     TempoRamp(MMLScore score, int start, int end, int from, int to, Grid grid) {
         if (start < 0 || end <= start || end >= MMLEvent.MAX_TICK)
-            throw new IllegalArgumentException("끝 위치를 시작 위치보다 뒤로 지정하세요.");
+            throw new IllegalArgumentException(text("Choose an end position after the start position.", "끝 위치를 시작 위치보다 뒤로 지정하세요.", "終了位置を開始位置より後に設定してください。"));
         if (Math.min(from, to) < 32 || Math.max(from, to) > 255)
-            throw new IllegalArgumentException("템포는 32~255 BPM 범위에서 입력하세요.");
+            throw new IllegalArgumentException(text("Enter a tempo between 32 and 255 BPM.", "템포는 32~255 BPM 범위에서 입력하세요.", "テンポは32～255 BPMで入力してください。"));
         this.start = start; this.end = end; this.from = from; this.to = to;
         int cursor = start;
         int beat = new Measure(score, start).getBeatTick();

@@ -45,8 +45,11 @@ public final class MabiDLS {
 	private static final int CHORUS_INDEX = 3;
 	private static final int NUM_CHANNEL_ON_TRACK = 4;
 	private static final int BASE_MIDI_PART = MMLScore.MAX_TRACK * NUM_CHANNEL_ON_TRACK;
-	private static final int MAX_MIDI_PART = BASE_MIDI_PART * 2;
+	private static final int MAX_MIDI_PART = BASE_MIDI_PART * 4;
+	private final Map<InstClass, CapturedSlurs> recordedSlurs = new java.util.IdentityHashMap<>();
 	private final List<InstClass> insts = new ArrayList<>();
+	private boolean usingRecordedPack;
+	private final Map<Integer, InstClass> missingPreviews = new HashMap<>();
 	private final Map<File, List<InstClass>> instsMap = new LinkedHashMap<>();
 	public static final int DLS_BANK = (0x79 << 7);
 	public static final int DRUM_BANK = (0x78 << 7);
@@ -238,13 +241,20 @@ public final class MabiDLS {
 
 		for (var inst : insts) {
 			this.synthesizer.loadInstrument(inst.getInstrument());
+			loadRecordedSlurs(inst);
 		}
 		allLoaded = true;
 	}
 
 	public List<File> loadingDLSFiles(List<File> fileList, DoubleConsumer progress) throws IOException {
 		var loader = new DLSLoader(fileList);
-		return loader.load(progress, insts, instsMap);
+		recordedSlurs.clear();
+		var loaded = loader.load(progress, insts, instsMap);
+		usingRecordedPack = insts.stream().anyMatch(inst ->
+				CapturedSlurs.hasRecordedPreviews(inst.getInstrument().getSoundbank().getName()));
+		missingPreviews.clear();
+		allLoaded = false;
+		return loaded;
 	}
 
 	public Map<File, List<InstClass>> getInstsMap() {
@@ -276,11 +286,13 @@ public final class MabiDLS {
 		// load required Instruments
 		List<Instrument> loadedList = Arrays.asList(synthesizer.getLoadedInstruments());
 		for (InstClass inst : requiredInsts) {
+			if (inst.isMissingPreview()) continue;
 			try {
 				Instrument instrument = inst.getInstrument();
 				if (!loadedList.contains(instrument)) {
 					synthesizer.loadInstrument(instrument);
 				}
+				loadRecordedSlurs(inst);
 			} catch (OutOfMemoryError e) {
 				AppErrorHandler.getInstance().exec();
 				System.exit(1);
@@ -290,6 +302,12 @@ public final class MabiDLS {
 
 	public Sequencer getSequencer() {
 		return sequencer;
+	}
+
+	private void loadRecordedSlurs(InstClass inst) {
+		if (channel.length >= MAX_MIDI_PART && CapturedSlurs.isNativePack(inst)) {
+			recordedSlurs.computeIfAbsent(inst, key -> new CapturedSlurs(key, synthesizer));
+		}
 	}
 
 	public Synthesizer getSynthesizer() {
@@ -347,6 +365,11 @@ public final class MabiDLS {
 			}
 		}
 
+		// Do not alias another bank's same numbered instrument to a recorded preview.
+		if (usingRecordedPack && program >= 0) {
+			return missingPreviews.computeIfAbsent(program, InstClass::missingPreview);
+		}
+
 		// Bank情報を除去して比較する
 		for (InstClass inst : insts) {
 			if (InstClass.toMidiProram(inst.getProgram()) == InstClass.toMidiProram(program)) {
@@ -355,6 +378,14 @@ public final class MabiDLS {
 		}
 
 		return null;
+	}
+
+	public int defaultTrackProgram() {
+		if (usingRecordedPack && getInstByProgram(0).isMissingPreview()) {
+			return insts.stream().filter(inst -> InstType.MAIN_INST_LIST.contains(inst.getType()))
+					.mapToInt(InstClass::getProgram).findFirst().orElse(0);
+		}
+		return 0;
 	}
 
 	/**
@@ -392,7 +423,7 @@ public final class MabiDLS {
 		midiChannel.controlChange(10, 64);
 		midiChannel.controlChange(7, 100);
 		midiChannel.programChange(bank, program);
-		if (note >= 0) {
+		if (note >= 0 && (isMidi || !getInstByProgram(program).isMissingPreview())) {
 			midiChannel.noteOn(isMidi ? note : getInstByProgram(program).convertNoteMML2Midi(note), velocity);
 		} else {
 			midiChannel.allNotesOff();
@@ -434,7 +465,7 @@ public final class MabiDLS {
 					playNoteEvents[i] = null;
 				}
 			}
-			if ( (note != null) && (!note.equals(playNoteEvents[i]))) {
+			if ( (note != null) && (!note.equals(playNoteEvents[i])) && !instClass.isMissingPreview()) {
 				int velocity = convertVelocityOnAtt(instClass, note.getNote(), note.getVelocity());
 				int midiNote = instClass.convertNoteMML2Midi(note.getNote());
 				if (midiNote >= 0) {
@@ -475,10 +506,19 @@ public final class MabiDLS {
 			midiChannelProgram[i] = program;
 			channel[i + BASE_MIDI_PART].programChange(bank, midiProgram);
 			midiChannelProgram[i + BASE_MIDI_PART] = program;
+			if (channel.length >= BASE_MIDI_PART * 4) {
+				channel[i + BASE_MIDI_PART * 2].programChange(CapturedSlurs.UP_BANK, midiProgram);
+				channel[i + BASE_MIDI_PART * 3].programChange(CapturedSlurs.DOWN_BANK, midiProgram);
+			}
 		}
 
-		channel[chorusChannel].programChange(DLS_BANK, selectSongProgram(program, songProgram));
-		channel[chorusChannel + BASE_MIDI_PART].programChange(DLS_BANK, selectSongProgram(program, songProgram));
+		int song = selectSongProgram(program, songProgram);
+		channel[chorusChannel].programChange(DLS_BANK, song);
+		channel[chorusChannel + BASE_MIDI_PART].programChange(DLS_BANK, song);
+		if (channel.length >= BASE_MIDI_PART * 4) {
+			channel[chorusChannel + BASE_MIDI_PART * 2].programChange(CapturedSlurs.UP_BANK, InstClass.toMidiProram(song));
+			channel[chorusChannel + BASE_MIDI_PART * 3].programChange(CapturedSlurs.DOWN_BANK, InstClass.toMidiProram(song));
+		}
 	}
 
 	/**
@@ -492,8 +532,8 @@ public final class MabiDLS {
 		}
 
 		for (int i = getChannel(trackIndex, 0); i < getChannel(trackIndex+1, 0); i++) {
-			channel[i].controlChange(10, panpot);
-			channel[i + BASE_MIDI_PART].controlChange(10, panpot);
+			for (int voice = i; voice < channel.length; voice += BASE_MIDI_PART)
+				channel[voice].controlChange(10, panpot);
 		}
 	}
 
@@ -508,8 +548,8 @@ public final class MabiDLS {
 		}
 
 		for (int i = getChannel(trackIndex, 0); i < getChannel(trackIndex+1, 0); i++) {
-			channel[i].controlChange(7, volume);
-			channel[i + BASE_MIDI_PART].controlChange(7, volume);
+			for (int voice = i; voice < channel.length; voice += BASE_MIDI_PART)
+				channel[voice].controlChange(7, volume);
 		}
 	}
 
@@ -560,8 +600,8 @@ public final class MabiDLS {
 	private void midiSetMuteState() {
 		for (int i = 0; i < muteState.length; i++) {
 			for (int chIndex = getChannel(i, 0); chIndex < getChannel(i+1, 0); chIndex++) {
-				channel[chIndex].setMute(muteState[i]);
-				channel[chIndex + BASE_MIDI_PART].setMute(muteState[i]);
+				for (int voice = chIndex; voice < channel.length; voice += BASE_MIDI_PART)
+					channel[voice].setMute(muteState[i]);
 			}
 		}
 	}
@@ -680,10 +720,13 @@ public final class MabiDLS {
 					if (eventList.size() > 0) {
 						int channel = getChannel(trackIndex, i);
 						var instClass = getInstByProgram(program);
+						if (instClass.isMissingPreview()) continue;
 						if (TiePreview.isEnabled() && TiePreview.supportsPitchConnection(instClass)) {
 							TiePreview.appendPart(sequence.createTrack(), eventList, instClass,
 									channel, channel + BASE_MIDI_PART, mmlTrack.getAttackDelayCorrect(i), resumeTick,
-									(note, velocity) -> convertVelocityOnAtt(instClass, note, velocity));
+									(note, velocity) -> convertVelocityOnAtt(instClass, note, velocity),
+									instClass.getProgram() == program ? recordedSlurs.get(instClass) : null,
+									globalTempoList, BASE_MIDI_PART);
 						} else {
 							MMLMidiTrack midiTrack = new MMLMidiTrack(instClass);
 							midiTrack.setAttackDelayCorrect(mmlTrack.getAttackDelayCorrect(i));
@@ -729,6 +772,7 @@ public final class MabiDLS {
 	}
 
 	private void convertMidiPart(Track track, List<MMLNoteEvent> eventList, int channel, InstClass inst, int startOffset, boolean withMute) throws InvalidMidiDataException {
+		if (withMute && inst.isMissingPreview()) return;
 		int velocity = MMLNoteEvent.INIT_VOL;
 		int targetProgram = inst.getProgram();
 

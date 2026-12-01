@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco.tie;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -55,10 +57,10 @@ public final class ScorebookCutBar extends JComponent {
     /** Counts are selected exported parts, grouped back into their original track. */
     public record TrackCharacters(int trackIndex, String name, List<Integer> partIndices, List<Integer> counts, int limit) {
         public TrackCharacters {
-            name = java.util.Objects.requireNonNullElse(name, "트랙");
+            name = java.util.Objects.requireNonNullElse(name, text("Track", "트랙", "トラック"));
             partIndices = List.copyOf(partIndices); counts = List.copyOf(counts);
             if (partIndices.size() != counts.size() || counts.stream().anyMatch(count -> count < 0))
-                throw new IllegalArgumentException("파트별 글자 수가 올바르지 않습니다.");
+                throw new IllegalArgumentException(text("The character counts for the parts are invalid.", "파트별 글자 수가 올바르지 않습니다.", "パート別の文字数が正しくありません。"));
         }
         public long totalCharacters() { return counts.stream().mapToLong(Integer::longValue).sum(); }
         public boolean exceedsLimit() { return counts.stream().anyMatch(count -> count > limit); }
@@ -155,7 +157,7 @@ public final class ScorebookCutBar extends JComponent {
         countStatus = null;
         int tracks = characterCounts.stream().mapToInt(segment -> segment.tracks().size()).max().orElse(0);
         countRows = Math.max(1, Math.min(MAX_COUNT_ROWS, tracks) + (tracks > MAX_COUNT_ROWS ? 1 : 0));
-        if (characterCounts.isEmpty()) { countStatus = "계산 결과 없음"; countRows = 1; }
+        if (characterCounts.isEmpty()) { countStatus = text("No count available", "계산 결과 없음", "計算結果なし"); countRows = 1; }
         revalidate(); repaint();
         if (getParent() != null) getParent().revalidate();
     }
@@ -178,7 +180,7 @@ public final class ScorebookCutBar extends JComponent {
 
     /** Programmatic restore never changes a stored boundary or emits a plan mutation. */
     public void setCuts(List<Integer> values) {
-        if (countsVisible()) setCountState("글자 수 계산 중…");
+        if (countsVisible()) setCountState(text("Counting characters…", "글자 수 계산 중…", "文字数を計算中…"));
         cuts.clear(); cuts.addAll(values); history.clear(); cancelGesture();
         rangeStart = rangeEnd = -1; changedSelection();
     }
@@ -218,7 +220,7 @@ public final class ScorebookCutBar extends JComponent {
         while (history.size() > 100) history.removeFirst();
     }
     private void notifyPlan() {
-        if (countsVisible()) setCountState("글자 수 계산 중…");
+        if (countsVisible()) setCountState(text("Counting characters…", "글자 수 계산 중…", "文字数を計算中…"));
         onChange.accept(cuts()); changedSelection();
     }
     private void changedSelection() { repaint(); piano.repaint(); selectionChanged.run(); }
@@ -309,7 +311,7 @@ public final class ScorebookCutBar extends JComponent {
                     int titleBaseline = countsVisible() ? 4 + segmentGraphics.getFontMetrics().getAscent()
                             : Math.max(20, (getHeight() + segmentGraphics.getFontMetrics().getAscent()) / 2 - 2);
                     segmentGraphics.setColor(foreground);
-                    drawFitted(segmentGraphics, (page + 1) + "장", textX, titleBaseline, available);
+                    drawFitted(segmentGraphics, text("Page %d", "%d장", "%dページ").formatted(page + 1), textX, titleBaseline, available);
                     if (countsVisible()) paintCharacters(segmentGraphics, boundaries.get(page), boundaries.get(page + 1),
                             textX, titleBaseline + countLineHeight(), available, foreground);
                 } finally { segmentGraphics.dispose(); }
@@ -357,14 +359,14 @@ public final class ScorebookCutBar extends JComponent {
         return width + 12;
     }
     private void paintCharacters(Graphics2D g, int start, int end, int x, int baseline, int width, Color foreground) {
-        if (pressed && dragged) { drawFitted(g, "위치 선택 중…", x, baseline, width); return; }
+        if (pressed && dragged) { drawFitted(g, text("Choosing a cut point…", "위치 선택 중…", "分割位置を選択中…"), x, baseline, width); return; }
         if (countStatus != null) { drawFitted(g, countStatus, x, baseline, width); return; }
         SegmentCharacters segment = charactersAt(start, end);
-        if (segment == null) { drawFitted(g, "글자 수 계산 중…", x, baseline, width); return; }
+        if (segment == null) { drawFitted(g, text("Counting characters…", "글자 수 계산 중…", "文字数を計算中…"), x, baseline, width); return; }
         if (segment.error() != null && !segment.error().isBlank()) {
-            g.setColor(INVALID); drawFitted(g, "계산 불가 · 위치 확인", x, baseline, width); return;
+            g.setColor(INVALID); drawFitted(g, text("Count unavailable · check position", "계산 불가 · 위치 확인", "計算不可・位置を確認"), x, baseline, width); return;
         }
-        if (segment.tracks().isEmpty()) { drawFitted(g, "선택한 트랙 없음", x, baseline, width); return; }
+        if (segment.tracks().isEmpty()) { drawFitted(g, text("No tracks selected", "선택한 트랙 없음", "選択されているトラックはありません"), x, baseline, width); return; }
         int columnWidth = countColumnWidth(g.getFontMetrics(), segment);
         int nameWidth = Math.min(210, width - 3 * columnWidth);
         boolean columnsFit = nameWidth >= g.getFontMetrics().stringWidth("24 …") + 10;
@@ -385,13 +387,13 @@ public final class ScorebookCutBar extends JComponent {
                 }
             } else {
                 // Never truncate a numeric field into a plausible but incorrect count.
-                drawFitted(g, trackLabel(track) + " · 파트별 글자 수는 마우스로 확인", x, rowBaseline, width);
+                drawFitted(g, trackLabel(track) + text(" · Hover for part counts", " · 파트별 글자 수는 마우스로 확인", "・パート別の文字数はマウスを合わせて確認"), x, rowBaseline, width);
             }
             row++;
         }
         if (segment.tracks().size() > MAX_COUNT_ROWS) {
             g.setColor(foreground);
-            drawFitted(g, "외 " + (segment.tracks().size() - MAX_COUNT_ROWS) + "트랙 · 마우스로 확인", x,
+            drawFitted(g, text("+", "외 ", "ほか ") + (segment.tracks().size() - MAX_COUNT_ROWS) + text(" more tracks · hover for details", "트랙 · 마우스로 확인", "トラック・マウスを合わせて詳細を表示"), x,
                     baseline + row * countLineHeight(), width);
         }
     }
@@ -400,7 +402,7 @@ public final class ScorebookCutBar extends JComponent {
         return java.util.Objects.requireNonNullElse(text, "").replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
     }
-    private static String partName(int part) { return part == 0 ? "멜로디" : "화음 " + part; }
+    private static String partName(int part) { return part == 0 ? text("Melody", "멜로디", "メロディー") : text("Harmony ", "화음 ", "和音 ") + part; }
     private static String shortLabel(String text) {
         return text.codePointCount(0, text.length()) <= 36 ? text : text.substring(0, text.offsetByCodePoints(0, 36)) + "…";
     }
@@ -408,7 +410,7 @@ public final class ScorebookCutBar extends JComponent {
         if (!countsVisible() || event == null || event.getY() < 0 || event.getY() >= getHeight()) return null;
         int tick = (int)Math.max(0L, piano.convertXtoTick(event.getX()));
         if (event.getX() < 0 || tick < 0 || tick >= total()) return null;
-        if (pressed && dragged) return "자르기 선을 놓으면 글자 수를 다시 계산합니다.";
+        if (pressed && dragged) return text("Release the cut marker to update character counts.", "자르기 선을 놓으면 글자 수를 다시 계산합니다.", "分割線を放すと文字数を再計算します。");
         if (countStatus != null) return "<html>" + html(countStatus) + "</html>";
         int start = 0, end = total();
         for (int cut : cuts) if (cut > 0 && cut < end) {
@@ -416,11 +418,13 @@ public final class ScorebookCutBar extends JComponent {
             else { end = cut; break; }
         }
         SegmentCharacters segment = charactersAt(start, end);
-        if (segment == null) return "글자 수 계산 중…";
-        StringBuilder text = new StringBuilder("<html><b>").append(segment.index()).append("장 · 파트별 글자 수</b><br>");
+        if (segment == null) return text("Counting characters…", "글자 수 계산 중…", "文字数を計算中…");
+        StringBuilder text = new StringBuilder("<html><b>").append(text("Page %d · Characters per part</b><br>", "%d장 · 파트별 글자 수</b><br>", "%dページ・パート別文字数</b><br>").formatted(segment.index()));
         if (segment.error() != null && !segment.error().isBlank())
-            return text.append("계산 불가: ").append(html(segment.error())).append("</html>").toString();
-        text.append("<table cellspacing='0' cellpadding='1'><tr><td><b>트랙</b></td>");
+            return text.append(text("Cannot count: ", "계산 불가: ", "計算不可：")).append(html(segment.error())).append("</html>").toString();
+        text.append(text("<table cellspacing='0' cellpadding='1'><tr><td><b>Track</b></td>",
+                "<table cellspacing='0' cellpadding='1'><tr><td><b>트랙</b></td>",
+                "<table cellspacing='0' cellpadding='1'><tr><td><b>トラック</b></td>"));
         for (int part = 0; part < 3; part++) text.append("<td>&nbsp;&nbsp;<b>").append(partName(part)).append("</b></td>");
         text.append("</tr>");
         for (TrackCharacters track : segment.tracks()) {
@@ -435,7 +439,9 @@ public final class ScorebookCutBar extends JComponent {
             }
             text.append("</tr>");
         }
-        text.append("</table><br>선택한 파트의 최적화된 내보내기 글자 수입니다.<br>— 선택하지 않은 파트 · 빨간색은 파트 제한 초과");
+        text.append(text("</table><br>Optimized character counts for the selected parts.<br>— Unselected part · Red indicates that the part exceeds its limit.",
+                "</table><br>선택한 파트의 최적화된 내보내기 글자 수입니다.<br>— 선택하지 않은 파트 · 빨간색은 파트 제한 초과",
+                "</table><br>選択パートの最適化後の出力文字数です。<br>— 未選択のパート・赤は文字数の上限超過"));
         return text.append("</html>").toString();
     }
     /** Called after the real piano-roll note rendering; shares its exact x coordinate system. */

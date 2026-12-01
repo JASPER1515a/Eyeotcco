@@ -125,6 +125,9 @@ public final class MabiIcco {
 	private void startOpen(ActionDispatcher dispatcher, String s) {
 		File f = new File(s);
 		if (!f.exists()) {
+			if (!System.getProperty("os.name", "").startsWith("Windows")) {
+				return;
+			}
 			String[] arg = LauncherSupport.getCommandLineArgs(args.length);
 			if ( (arg == null) || (arg.length == 0) ) {
 				return;

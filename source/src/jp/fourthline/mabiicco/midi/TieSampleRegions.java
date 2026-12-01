@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco.midi;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -115,15 +117,21 @@ public final class TieSampleRegions {
      * Velocity is the MIDI note-on velocity (1..127), not the MML volume.
      */
     public double sameSampleRootShift(int anchorMml, int targetMml, int velocity) {
+        return rootShift(anchorMml, targetMml, velocity, false);
+    }
+
+    double rootShift(int anchorMml, int targetMml, int velocity, boolean allowDifferentSample) {
         if (!definition || anchorMml < 0 || targetMml < 0 || anchorMml >= NOTE_COUNT || targetMml >= NOTE_COUNT
                 || velocity < 1 || velocity > 127) return 0.0;
         Layer[] anchor = voices[anchorMml][velocity], target = voices[targetMml][velocity];
-        if (anchor.length != 1 || target.length != 1 || anchor[0].sample != target[0].sample) return 0.0;
+        if (anchor.length != 1 || target.length != 1 || (!allowDifferentSample && anchor[0].sample != target[0].sample)) return 0.0;
         return anchor[0].root - target[0].root + (target[0].fine - anchor[0].fine) / 100.0;
     }
 
     public String describe() {
-        if (!definition) return "현재 음원에서 샘플 경계를 확인할 수 없습니다.";
-        return "현재 DLS 음원 기준 샘플 경계 " + boundaries.length + "개 (게임 기준 미확인)";
+        if (!definition) return text("No sample boundaries available in this soundbank.",
+                "현재 음원에서 샘플 경계를 확인할 수 없습니다.", "現在の音源ではサンプル境界を確認できません。");
+        return text("Sample boundaries in the current DLS: %d (unverified in game)",
+                "현재 DLS 음원 기준 샘플 경계 %d개 (게임 기준 미확인)", "現在のDLS音源のサンプル境界：%dか所（ゲーム内未確認）").formatted(boundaries.length);
     }
 }

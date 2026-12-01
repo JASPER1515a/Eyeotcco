@@ -3,6 +3,8 @@
  */
 package jp.fourthline.mabiicco.ui;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -48,10 +50,10 @@ public final class PolyphonyMonitor {
 		dialog.setResizable(false);
 		dialog.setAlwaysOnTop(true);
 
-		JButton clearButton = new JButton("Clear");
+		JButton clearButton = new JButton(text("Clear", "초기화", "クリア"));
 		clearButton.setFocusable(false);
 		clearButton.addActionListener(t -> reset());
-		JButton closeButton = new JButton("Close");
+		JButton closeButton = new JButton(AppResource.appText("mml.output.closeButton"));
 		closeButton.setFocusable(false);
 		closeButton.addActionListener(t -> hide());
 
@@ -120,7 +122,7 @@ public final class PolyphonyMonitor {
 		this.value = v;
 		max = Math.max(max, v);
 		StringBuilder sb = new StringBuilder();
-		sb.append("Poly:");
+		sb.append(text("Poly:", "발음 수:", "発音数:"));
 		if (v < 10) {
 			sb.append("  ");
 		} else if (v < 100) {

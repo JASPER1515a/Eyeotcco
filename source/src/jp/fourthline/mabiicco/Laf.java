@@ -4,8 +4,10 @@
 package jp.fourthline.mabiicco;
 
 import java.awt.Font;
+import java.util.ArrayList;
 
 import javax.swing.UIManager;
+import javax.swing.plaf.FontUIResource;
 import javax.swing.UnsupportedLookAndFeelException;
 
 import com.formdev.flatlaf.FlatDarkLaf;
@@ -55,13 +57,13 @@ public enum Laf implements SettingButtonGroupItem {
 	 * laf変更時は設定維持されているので更新不要.
 	 */
 	private static void setUIFont() {
-		String fontName = AppResource.appText("ui.font");
-		if (!fontName.equals("ui.font")) {
-			var resource = new javax.swing.plaf.FontUIResource(fontName, Font.PLAIN, 12);
-			for (var entry : UIManager.getDefaults().entrySet()) {
-				Object value = entry.getValue();
-				if (value instanceof javax.swing.plaf.FontUIResource) {
-					UIManager.put(entry.getKey(), resource);
+		var defaults = UIManager.getDefaults();
+		UIManager.put("defaultFont", new FontUIResource(AppLanguage.uiFont(Font.PLAIN, 12)));
+		for (Object key : new ArrayList<>(defaults.keySet())) {
+			if (key instanceof String name && name.endsWith(".font")) {
+				Font original = defaults.getFont(key);
+				if (original != null) {
+					UIManager.put(key, new FontUIResource(AppLanguage.uiFont(original.getStyle(), original.getSize())));
 				}
 			}
 		}

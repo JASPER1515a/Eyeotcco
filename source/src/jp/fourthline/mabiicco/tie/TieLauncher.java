@@ -15,7 +15,8 @@ public final class TieLauncher {
     public static void main(String[] args) throws Exception {
         Path originalHome = Path.of(System.getProperty("user.home"));
         Path appRoot = Path.of(System.getProperty("app.path", ".")).toAbsolutePath().normalize();
-        if (System.getProperty("app.path") != null) startUpdateCheck(appRoot);
+        String platform = System.getProperty("os.name", "");
+        if (platform.startsWith("Windows") && System.getProperty("app.path") != null) startUpdateCheck(appRoot);
         Path settingsHome = appRoot.resolve("user-data");
         Files.createDirectories(settingsHome);
         Path ownConfig = settingsHome.resolve(".mabiicco.config");
@@ -33,6 +34,10 @@ public final class TieLauncher {
                     if (value != null) own.setProperty(key, value);
                 }
             }
+            if (platform.startsWith("Mac") && !own.containsKey("app.dls_file")
+                    && System.getProperty("eyeotcco.bundledSoundbank") == null) {
+                own.putIfAbsent("function.use_default_soundbank", "true");
+            }
             own.setProperty("window.maximize", "false");
             own.setProperty("window.width", "1200");
             own.setProperty("window.height", "850");
@@ -45,6 +50,7 @@ public final class TieLauncher {
             }
         }
         System.setProperty("user.home", settingsHome.toString());
+        jp.fourthline.mabiicco.AppLanguage.initialize(ownConfig);
         System.setProperty("mabiicco.splash", "true");
         TiePreviewMenu.loadSettings();
         AtomicBoolean startupReturned = new AtomicBoolean(false);

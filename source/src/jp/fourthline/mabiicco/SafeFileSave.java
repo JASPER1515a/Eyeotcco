@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -45,7 +47,9 @@ public final class SafeFileSave {
         target = target.toAbsolutePath().normalize();
         if (Files.isSymbolicLink(target)) target = target.toRealPath();
         if (Files.exists(target) && !Files.isRegularFile(target))
-            throw new IOException("파일로 저장할 수 없는 위치입니다. 다른 파일 이름을 선택해 주세요.");
+            throw new IOException(text("Choose a different filename. This location cannot be used for a file.",
+                    "파일로 저장할 수 없는 위치입니다. 다른 파일 이름을 선택해 주세요.",
+                    "この場所にはファイルを保存できません。別のファイル名を選んでください。"));
         Path temporary = Files.createTempFile(target.getParent(), ".eyeotcco-save-", ".tmp");
         try {
             writer.write(temporary, bytes);
@@ -53,7 +57,9 @@ public final class SafeFileSave {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException failure) {
                 // Do not fall back to deleting/replacing the original before publication succeeds.
-                throw new IOException("이 위치는 안전한 파일 교체를 지원하지 않습니다. 다른 폴더에 저장해 주세요.", failure);
+                throw new IOException(text("This folder does not support safe file replacement. Save in a different folder.",
+                        "이 위치는 안전한 파일 교체를 지원하지 않습니다. 다른 폴더에 저장해 주세요.",
+                        "この場所では安全にファイルを置き換えられません。別のフォルダーに保存してください。"), failure);
             }
         } finally {
             Files.deleteIfExists(temporary);

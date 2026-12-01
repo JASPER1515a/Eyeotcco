@@ -4,6 +4,8 @@
 
 package jp.fourthline.mabiicco.ui;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import static jp.fourthline.mabiicco.AppResource.appText;
 
 import java.awt.Color;
@@ -160,7 +162,7 @@ public final class UIUtils {
 				}
 			}
 			if (item == defaultValue) {
-				name += " (default)";
+				name += text(" (default)", " (기본값)", "（既定）");
 			}
 			GroupRadioMenuItemWith<SettingButtonGroupItem> itemMenu = new GroupRadioMenuItemWith<>(name, item);
 			itemMenu.setActionCommand(ActionDispatcher.CHANGE_ACTION);

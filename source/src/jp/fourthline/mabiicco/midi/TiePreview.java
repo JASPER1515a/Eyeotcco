@@ -7,6 +7,7 @@ import javax.sound.midi.MidiEvent;
 import javax.sound.midi.ShortMessage;
 import javax.sound.midi.Track;
 import jp.fourthline.mmlTools.MMLNoteEvent;
+import jp.fourthline.mmlTools.MMLTempoEvent;
 
 /** Preview-only approximation: retain the first sample and its DLS tuning at each join. */
 public final class TiePreview {
@@ -25,6 +26,14 @@ public final class TiePreview {
     public static void appendPart(Track track, List<MMLNoteEvent> notes, InstClass instrument,
             int normalChannel, int tiedChannel, int attackDelay, long resumeTick,
             IntBinaryOperator velocityConverter) throws InvalidMidiDataException {
+        appendPart(track, notes, instrument, normalChannel, tiedChannel, attackDelay, resumeTick,
+                velocityConverter, null, List.of(), 0);
+    }
+
+    static void appendPart(Track track, List<MMLNoteEvent> notes, InstClass instrument,
+            int normalChannel, int tiedChannel, int attackDelay, long resumeTick,
+            IntBinaryOperator velocityConverter, CapturedSlurs captures, List<MMLTempoEvent> tempos,
+            int channelStride) throws InvalidMidiDataException {
         long resume = Math.max(0, resumeTick);
         TieSampleRegions regions = null;
         for (int first = 0; first < notes.size();) {
@@ -37,7 +46,16 @@ public final class TiePreview {
                         || to.isMute() || !validMidi(instrument, to)) break;
                 last++;
             }
-            if (last > first) {
+            int capturedBank = captures != null && last == first + 1
+                    ? captures.capturedBank(note, notes.get(last), tempos, attackDelay, resume) : 0;
+            if (capturedBank != 0) {
+                int voice = tiedChannel + capturedBank * channelStride;
+                // At the measured velocity the clip already contains the attack, join and release.
+                event(track, ShortMessage.NOTE_ON, voice, note.getNote(), 127,
+                        (long) note.getTickOffset() + attackDelay + 1);
+                event(track, ShortMessage.NOTE_OFF, voice, note.getNote(), 0,
+                        (long) notes.get(last).getEndTick() + attackDelay);
+            } else if (last > first) {
                 if (regions == null) regions = TieSampleRegions.from(instrument);
                 appendChain(track, notes, first, last, instrument, regions, tiedChannel,
                         attackDelay, resume, velocityConverter);
@@ -67,23 +85,37 @@ public final class TiePreview {
         long end = (long) notes.get(last).getEndTick() + delay;
         long on = Math.max(resume + 1, (long) notes.get(first).getTickOffset() + delay + 1);
         if (end <= on) return;
-        int anchor = instrument.convertNoteMML2Midi(notes.get(first).getNote());
-        int maximumVelocity = 0, current = first;
-        for (int i = first; i <= last; i++) {
+        MMLNoteEvent firstNote = notes.get(first);
+        int anchor = instrument.convertNoteMML2Midi(firstNote.getNote());
+        // Mobile slurs bend one sounding sample. A written volume change sets
+        // the next attack's gain; it does not alter that sample's envelope.
+        boolean holdAttack = InstClass.toMidiBank(instrument.getProgram()) == 2
+                || GameInstrumentBoundaries.forInstrument(instrument).hasDefinition();
+        int voiceVelocity = clamp(velocityConverter.applyAsInt(firstNote.getNote(), firstNote.getVelocity()), 0, 127);
+        int current = first;
+        for (int i = first + 1; i <= last; i++) {
             MMLNoteEvent note = notes.get(i);
-            maximumVelocity = Math.max(maximumVelocity,
-                    clamp(velocityConverter.applyAsInt(note.getNote(), note.getVelocity()), 0, 127));
+            if (!holdAttack) {
+                voiceVelocity = Math.max(voiceVelocity,
+                        clamp(velocityConverter.applyAsInt(note.getNote(), note.getVelocity()), 0, 127));
+            }
             if ((long) note.getTickOffset() + delay <= on) current = i;
         }
-        if (maximumVelocity == 0) return;
+        if (voiceVelocity == 0) return;
         double[] intervals = new double[last - first + 1];
         double maximumInterval = 0;
+        var raw = instrument.getInstrument();
+        String bankName = (raw != null && raw.getSoundbank() != null) ? raw.getSoundbank().getName() : "";
+        boolean measuredPitch = CapturedSlurs.hasRecordedPreviews(bankName)
+                && (instrument.getProgram() == 1029 || instrument.getProgram() == 1045);
+        boolean useEarlierFluteTuning = instrument.getProgram() == 1029 && CapturedSlurs.EARLIER_BANK_NAME.equals(bankName);
         for (int i = first; i <= last; i++) {
             MMLNoteEvent note = notes.get(i);
-            double plain = instrument.convertNoteMML2Midi(note.getNote()) - anchor;
-            double shifted = plain + regions.sameSampleRootShift(notes.get(first).getNote(), note.getNote(), maximumVelocity);
-            // Only reuse a sample's documented tuning, never infer tuning across
-            // different samples or force a game-specific octave wrap.
+            int target = instrument.convertNoteMML2Midi(note.getNote());
+            double plain = target - anchor;
+            double correction = measuredPitch ? CapturedSlurs.recordedRootShift(instrument.getProgram(), anchor, target)
+                    : regions.rootShift(firstNote.getNote(), note.getNote(), voiceVelocity, useEarlierFluteTuning);
+            double shifted = plain + correction;
             double interval = Double.isFinite(shifted) && Math.abs(shifted) <= 126 ? shifted : plain;
             intervals[i - first] = interval;
             maximumInterval = Math.max(maximumInterval, Math.abs(interval));
@@ -95,13 +127,14 @@ public final class TiePreview {
         event(track, ShortMessage.CONTROL_CHANGE, channel, 120, 0, on);
         setBendRange(track, channel, range, on);
         bend(track, channel, intervals[current - first], range, on);
-        expression(track, channel, notes.get(current), maximumVelocity, velocityConverter, on);
-        event(track, ShortMessage.NOTE_ON, channel, anchor, maximumVelocity, on);
+        if (holdAttack) event(track, ShortMessage.CONTROL_CHANGE, channel, 11, 127, on);
+        else expression(track, channel, notes.get(current), voiceVelocity, velocityConverter, on);
+        event(track, ShortMessage.NOTE_ON, channel, anchor, voiceVelocity, on);
         for (int i = current + 1; i <= last; i++) {
             MMLNoteEvent note = notes.get(i);
             long tick = (long) note.getTickOffset() + delay;
             bend(track, channel, intervals[i - first], range, tick);
-            expression(track, channel, note, maximumVelocity, velocityConverter, tick);
+            if (!holdAttack) expression(track, channel, note, voiceVelocity, velocityConverter, tick);
         }
         event(track, ShortMessage.NOTE_OFF, channel, anchor, 0, end);
         // Keep the final pitch during release. Stop or the next chain resets it.

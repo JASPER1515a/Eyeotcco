@@ -1,5 +1,7 @@
 package jp.fourthline.mabiicco.tie;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,13 +70,13 @@ public final class ScorebookCharacterCounter implements AutoCloseable {
         generation++; delay.stop();
         if (task != null) task.cancel(true);
         if (selecting) {
-            bar.setCountState("위치 선택 중…"); relayout.run(); return;
+            bar.setCountState(text("Choosing a cut point…", "위치 선택 중…", "分割位置を選択中…")); relayout.run(); return;
         }
         List<ScorebookCutBar.SegmentCharacters> remembered = cache.get(cuts);
         if (remembered != null) {
             bar.setCountEndTick(selectedEnd); bar.setCharacterCounts(remembered); relayout.run(); return;
         }
-        bar.setCountState("글자 수 계산 중…"); relayout.run(); delay.restart();
+        bar.setCountState(text("Counting characters…", "글자 수 계산 중…", "文字数を計算中…")); relayout.run(); delay.restart();
     }
 
     private void launch() {
@@ -82,10 +84,10 @@ public final class ScorebookCharacterCounter implements AutoCloseable {
         if (observed != fingerprint(liveScore.get()) || !observedCuts.equals(bar.cuts())) { refresh(true); return; }
         Input snapshot;
         try { snapshot = input.get(); }
-        catch (RuntimeException failure) { selectedEnd = -1; bar.setCountEndTick(-1); showState("파트 배정을 다시 확인하세요."); return; }
+        catch (RuntimeException failure) { selectedEnd = -1; bar.setCountEndTick(-1); showState(text("Check the part assignments.", "파트 배정을 다시 확인하세요.", "パートの割り当てを確認してください。")); return; }
         if (snapshot == null || snapshot.error() != null && !snapshot.error().isBlank()) {
             selectedEnd = -1; bar.setCountEndTick(-1);
-            showState(snapshot == null ? "파트 배정을 다시 확인하세요." : snapshot.error()); return;
+            showState(snapshot == null ? text("Check the part assignments.", "파트 배정을 다시 확인하세요.", "パートの割り当てを確認してください。") : snapshot.error()); return;
         }
         selectedEnd = snapshot.groups().stream().flatMap(List::stream)
                 .flatMap(source -> source.events().getMMLNoteEventList().stream())
@@ -105,7 +107,9 @@ public final class ScorebookCharacterCounter implements AutoCloseable {
                 });
             } catch (RuntimeException failure) {
                 SwingUtilities.invokeLater(() -> {
-                    if (stillCurrent(requested, music, cuts)) showState("글자 수를 계산하지 못했습니다. 분할 검사에서 확인하세요.");
+                    if (stillCurrent(requested, music, cuts)) showState(text("Character count failed. Check the split results for details.",
+                            "글자 수를 계산하지 못했습니다. 분할 검사에서 확인하세요.",
+                            "文字数を計算できませんでした。分割結果で詳細を確認してください。"));
                 });
             }
         });
@@ -131,10 +135,10 @@ public final class ScorebookCharacterCounter implements AutoCloseable {
                 for (var entry : slots.entrySet()) {
                     var indexes = entry.getValue().stream().map(slot -> sources.get(slot).partIndex()).toList();
                     var counts = entry.getValue().stream().map(page.partCharacters()::get).toList();
-                    tracks.add(new ScorebookCutBar.TrackCharacters(entry.getKey(), input.trackNames().getOrDefault(entry.getKey(), "트랙 " + (entry.getKey() + 1)),
+                    tracks.add(new ScorebookCutBar.TrackCharacters(entry.getKey(), input.trackNames().getOrDefault(entry.getKey(), text("Track ", "트랙 ", "トラック ") + (entry.getKey() + 1)),
                             indexes, counts, input.options().charLimit()));
                 }
-            } else if (error == null) error = "이 구간의 글자 수를 확인할 수 없습니다.";
+            } else if (error == null) error = text("The character count for this range is unavailable.", "이 구간의 글자 수를 확인할 수 없습니다.", "この区間の文字数を確認できません。");
             result.add(new ScorebookCutBar.SegmentCharacters(page.index(), page.startTick(), page.endTick(), tracks, error));
         }
         return List.copyOf(result);
