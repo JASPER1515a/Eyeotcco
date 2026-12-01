@@ -1,0 +1,61 @@
+name: Check Korean Mac beta title
+on:
+  push:
+    branches: [build/macos-1.5-beta-staging]
+    paths: ['.github/workflows/test-korean-macos.yml']
+permissions:
+  contents: write
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e9dd25453e3d064e50d44eb2d1098828dbd8d16e
+          persist-credentials: false
+      - name: Verify candidate input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft) | .assets[] | select(.name == "macos-source-full.patch.gz") | .id] | if length == 1 then .[0] else error("Expected one draft input") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/source.gz"
+          echo '05b18e842c8e62bf9a63a32915d3311495b01e0b091fcc2c617dc2800cd3c21d  source.gz' | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          gzip -dc "$RUNNER_TEMP/source.gz" | git apply --binary --whitespace=nowarn -
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Retrieve the exact Intel ZIP from the private draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft) | .assets[] | select(.name == "Eyeotcco-1.5-beta-macOS-x86_64.zip") | .id] | if length == 1 then .[0] else error("Expected one built Intel zip") end')
+          mkdir -p dist
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > dist/Intel.zip
+          echo 'f8d470ded55adf29043b040f4690d477988218811b78b77f3223c595befaf957  dist/Intel.zip' | shasum -a 256 -c -
+          sed -i '' 's/else language=en/else language=ko/' tests/verify_macos.sh
+      - name: Open the editor and test its recorded sound
+        run: |
+          mkdir -p evidence
+          bash tests/verify_macos.sh dist/*.zip ${{ matrix.arch }} "$PWD/evidence"
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-check-${{ matrix.arch }}
+          path: |
+            evidence/macos.txt
+            evidence/archive-sha256.txt
+            evidence/window.txt
+            evidence/audio.txt
+            evidence/slurs.txt
+            evidence/editor.png
