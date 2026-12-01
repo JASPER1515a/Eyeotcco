@@ -1,0 +1,68 @@
+name: Verify public Eyeotcco 1.4.1 to 1.5.2 update
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/check-public-152.yml'
+permissions:
+  contents: read
+jobs:
+  public-update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install 1.4.1 and invoke its original Windows updater
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $origin = 'https://github.com/JASPER1515a/Eyeotcco/releases'
+          $base = Join-Path $env:RUNNER_TEMP 'Eyeotcco-1.4.1-x64.msi'
+          Invoke-WebRequest "$origin/download/v1.4.1/Eyeotcco-1.4.1-x64.msi" -OutFile $base
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$base`" /qn /norestart" -WindowStyle Hidden -Wait -PassThru
+          if ($install.ExitCode -notin 0,3010) { throw "1.4.1 MSI returned $($install.ExitCode)" }
+          $root = Join-Path $env:LOCALAPPDATA 'Programs/Eyeotcco'
+          $updater = Join-Path $root 'Eyeotcco.Update.exe'
+          function VersionOf([string]$path) { ([Diagnostics.FileVersionInfo]::GetVersionInfo($path).FileVersion -split '\.')[0..2] -join '.' }
+          if ((VersionOf $updater) -ne '1.4.1') { throw 'Original 1.4.1 updater required' }
+          $state = Join-Path $env:LOCALAPPDATA 'Eyeotcco/Updates/last-status.txt'
+          if (Test-Path $state) { throw 'Expected a clean runner' }
+          $start = Start-Process $updater -WindowStyle Hidden -Wait -PassThru
+          if ($start.ExitCode -ne 0) { throw "Update launcher returned $($start.ExitCode)" }
+          $deadline = (Get-Date).AddMinutes(7)
+          do {
+            Start-Sleep -Seconds 2
+            if (Test-Path $state) {
+              $status = (Get-Content $state -Raw).Trim()
+              if ($status) { break }
+            }
+          } while ((Get-Date) -lt $deadline)
+          if ($status -ne 'Updated 1.5.2') { throw "1.4.1 updater status [$status]" }
+          if ((VersionOf $updater) -ne '1.5.2') { throw 'Updated version is not 1.5.2' }
+          $expected = @{
+            'app/Eyeotcco.jar' = '63ce5af22fda79675f2e400c1835f05b8d17ab1096e577c86cf5bac7276cbc81'
+            'soundpack/Eopneunbyeol.dls' = '8f0dfe3bcdfe5cdcf1467de4bc9cce60f8718a2a1493bdcead2e33b21b9bd7fc'
+          }
+          foreach ($name in $expected.Keys) {
+            $hash = (Get-FileHash (Join-Path $root $name) -Algorithm SHA256).Hash
+            if ($hash -ne $expected[$name]) { throw "Installed payload mismatch for $name" }
+          }
+          'Verified the actual public update, installed editor and soundpack.'
+      - name: Check the two public macOS descriptors and their versioned ZIPs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $origin = 'https://github.com/JASPER1515a/Eyeotcco/releases'
+          foreach ($arch in 'arm64','x86_64') {
+            $file = Join-Path $env:RUNNER_TEMP "latest-macos-$arch.txt"
+            Invoke-WebRequest "$origin/latest/download/latest-macos-$arch.txt" -OutFile $file
+            $parts = @(Get-Content $file)
+            if ($parts.Count -ne 5 -or $parts[0] -cne "Eyeotcco/macos/$arch/stable/1" -or $parts[1] -ne '1.5.2') {
+              throw "Wrong public macOS descriptor for $arch"
+            }
+            $zip = Join-Path $env:RUNNER_TEMP "Eyeotcco-1.5.2-macOS-$arch.zip"
+            Invoke-WebRequest "$origin/download/v1.5.2/Eyeotcco-1.5.2-macOS-$arch.zip" -OutFile $zip
+            if ((Get-Item $zip).Length -ne [long]$parts[2] -or (Get-FileHash $zip).Hash -ne $parts[3]) {
+              throw "Public ZIP differs from macOS descriptor for $arch"
+            }
+            "Public $arch ZIP matches its feed."
+          }
