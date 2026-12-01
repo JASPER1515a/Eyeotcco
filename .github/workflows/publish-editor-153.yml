@@ -1,0 +1,87 @@
+name: Publish verified Eyeotcco 1.5.3 source
+on:
+  push:
+    paths: ['.github/workflows/publish-editor-153.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: v1.5.3
+jobs:
+  source:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Pin source, preserve main history and publish atomically
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=e9dd25453e3d064e50d44eb2d1098828dbd8d16e
+          tree=65b0b43130ede657119cb18a81796d1d3c5c1d9e
+          snap=5668967f6816bc1a1f88474036d815c3ee7b9030
+          file=Eyeotcco-1.5.3-source-delta.bundle
+          api="repos/$GITHUB_REPOSITORY/releases"
+          id=$(gh api --paginate "$api?per_page=100" --slurp | jq -er --arg t "$TAG" 'add | map(select(.draft and .tag_name==$t)) | select(length==1) | .[0].id')
+          aid=$(gh api --paginate "$api/$id/assets?per_page=100" --slurp | jq -er --arg f "$file" 'add | map(select(.state=="uploaded" and .name==$f and .size==9329170)) | select(length==1) | .[0].id')
+          bundle="$RUNNER_TEMP/$file"
+          gh api -H 'Accept: application/octet-stream' "$api/assets/$aid" > "$bundle"
+          printf '%s  %s\n' '39ebb524e9fc4c47c9352435679d040a1be4cfadefcc646cb0b1c142be397801' "$bundle" | sha256sum -c -
+          test "$(git rev-parse 'refs/tags/v1.4.1^{commit}')" = "$base"
+          git bundle verify "$bundle"
+          git fetch --no-tags "$bundle" refs/heads/eyeotcco-153-snapshot
+          test "$(git rev-parse FETCH_HEAD)" = "$snap"
+          test "$(git rev-parse "$snap^")" = "$base"
+          test "$(git rev-parse "$snap^{tree}")" = "$tree"
+          old=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$base" "$old"
+          if test "$(git rev-parse "$old^{tree}")" = "$tree"; then
+            next=$old
+          else
+            git diff --exit-code --no-ext-diff --stat "$base" "$old" -- . ':(exclude).github/workflows/**'
+            git diff --exit-code --no-ext-diff --stat "$old" "$tree" -- .github/workflows
+            next=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -p "$old" -m 'Release Eyeotcco 1.5.3 source')
+          fi
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$next"
+          else
+            git update-ref "refs/tags/$TAG" "$next" ''
+          fi
+          git push --atomic origin "$next:refs/heads/main" "refs/tags/$TAG:refs/tags/$TAG"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$next"
+          test "$(git ls-remote origin "refs/tags/$TAG" | cut -f1)" = "$(git rev-parse "refs/tags/$TAG")"
+          echo "Published $TAG at \`$next\` (tree \`$tree\`)." >> "$GITHUB_STEP_SUMMARY"
+  native-assets:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    permissions:
+      contents: write
+    steps:
+      - name: Report exact native ZIP digests after the parallel Mac build
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          id=$(gh api --paginate "$api?per_page=100" --slurp | jq -er --arg t "$TAG" 'add | map(select(.tag_name==$t)) | select(length==1) | .[0].id')
+          for arch in arm64 x86_64; do
+            file="Eyeotcco-1.5.3-macOS-$arch.zip"
+            aid=''
+            for attempt in {1..75}; do
+              rows=$(gh api --paginate "$api/$id/assets?per_page=100" --slurp)
+              aid=$(jq -er --arg f "$file" 'add | map(select(.state=="uploaded" and .name==$f)) | select(length==1) | .[0].id' <<< "$rows") && break
+              sleep 10
+            done
+            test -n "$aid"
+            gh api -H 'Accept: application/octet-stream' "$api/assets/$aid" > "$file"
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            size=$(stat -c %s "$file")
+            gh api "$api/assets/$aid" | jq -e --arg d "sha256:$digest" --arg f "$file" --argjson s "$size" '.name==$f and .size==$s and .digest==$d'
+            printf -- '- `%s` — %s bytes — SHA-256 `%s`\n' "$file" "$size" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
