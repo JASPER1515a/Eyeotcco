@@ -1,0 +1,60 @@
+name: Test recorded beta on macOS
+on:
+  push:
+    branches: [build/macos-1.5-beta-staging]
+    paths: ['.github/workflows/test-recorded-macos.yml']
+permissions:
+  contents: write
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e9dd25453e3d064e50d44eb2d1098828dbd8d16e
+          persist-credentials: false
+      - name: Verify candidate input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.draft) | .assets[] | select(.name == "macos-source.patch.gz") | .id] | if length == 1 then .[0] else error("Expected one draft input") end')
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/source.gz"
+          echo 'db55729271c6accfd0c448f9db2bf0f12c44ae6ae76bea6bdb4daff354f2c35e  source.gz' | (cd "$RUNNER_TEMP" && shasum -a 256 -c -)
+          gzip -dc "$RUNNER_TEMP/source.gz" | git apply --binary --whitespace=nowarn -
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build stand-alone Mac app with its own Java runtime
+        run: |
+          set -euo pipefail
+          brew install msitools
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base.msi" https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.4.1/Eyeotcco-1.4.1-x64.msi
+          mkdir "$RUNNER_TEMP/base"
+          msiextract -C "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.msi" >/dev/null
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ecj.jar" https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar
+          jar=$(find "$RUNNER_TEMP/base" -name MabiIcco.jar)
+          python3 packaging/build_macos.py --base "$(dirname "$(dirname "$jar")")" --compiler "$RUNNER_TEMP/ecj.jar" --bundle-jdk "$JAVA_HOME"
+      - name: Open the editor and test its recorded sound
+        run: |
+          mkdir -p evidence
+          bash tests/verify_macos.sh dist/*.zip ${{ matrix.arch }} "$PWD/evidence"
+      - name: Save test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-check-${{ matrix.arch }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/editor.png
