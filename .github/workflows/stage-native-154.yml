@@ -1,0 +1,149 @@
+name: Stage verified native 1.5.4 Mac ZIPs in the existing draft
+on:
+  push:
+    paths: ['.github/workflows/stage-native-154.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: stage-native-154
+  cancel-in-progress: false
+env:
+  SOURCE_RUN: '47622279653'
+  SOURCE_HEAD: 94e0f3fb9024096f48f79f092e5d71c31ae582e7
+jobs:
+  inspect:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Authenticate source run, both exact outer artifacts, and both inner app packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$SOURCE_RUN" > run.json
+          jq -e --arg sha "$SOURCE_HEAD" --arg run "$SOURCE_RUN" --arg repo "$GITHUB_REPOSITORY" '
+            (.id|tostring)==$run and .head_sha==$sha and .status=="completed" and .conclusion=="success"
+            and .path==".github/workflows/package-macos-154.yml"
+            and .repository.full_name==$repo and .head_repository.full_name==$repo' run.json >/dev/null
+          mkdir packages
+          for arch in arm64 x86_64; do
+            case "$arch" in
+              arm64) id=15976310753; digest=cbf814ffc11b6bd1aa4daf1bd80c7b1cfbe4b5fbf9a4446ef3410e0b1be879e7 ;;
+              x86_64) id=15976605084; digest=e01bb9f1011ae1f7aac007baeb071f4413466d4616f653f3b795ef43a03fda58 ;;
+            esac
+            gh api "$api/artifacts/$id" > metadata.json
+            jq -e --arg id "$id" --arg name "verified-macos-154-$arch" --arg sha "$SOURCE_HEAD" --arg run "$SOURCE_RUN" --arg digest "sha256:$digest" '
+              (.id|tostring)==$id and .expired==false and .name==$name and .digest==$digest
+              and .workflow_run.head_sha==$sha and (.workflow_run.id|tostring)==$run' metadata.json >/dev/null
+            curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/$api/artifacts/$id/zip" -o "outer-$arch.zip"
+            printf '%s  outer-%s.zip\n' "$digest" "$arch" | sha256sum -c -
+          done
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import hashlib, io, plistlib, shutil, stat, struct, zipfile
+          expected_jar="5967dfbe328b2013d57f159ff69bc47a009488397d6e480bb95a6e24aaf6b432"
+          for arch,cpu in (("arm64",0x0100000c),("x86_64",0x01000007)):
+              name=f"Eyeotcco-1.5.4-macOS-{arch}.zip"
+              with zipfile.ZipFile(f"outer-{arch}.zip") as wrapper:
+                  inner=[f for f in wrapper.infolist() if not f.is_dir()]
+                  assert len(inner)==1
+                  f=inner[0]
+                  assert PurePosixPath(f.filename).name==name and 0 < f.file_size <= 512*1024**2
+                  with wrapper.open(f) as inp, open("packages/"+name,"xb") as out: shutil.copyfileobj(inp,out)
+              with zipfile.ZipFile("packages/"+name) as z:
+                  assert not z.testzip()
+                  ns=z.namelist(); assert len(ns)==len(set(ns))
+                  for n in ns:
+                      path=PurePosixPath(n); assert not path.is_absolute() and ".." not in path.parts and "\\" not in n
+                  c="Eyeotcco-1.5.4-macOS/Eyeotcco.app/Contents/"
+                  assert [n for n in ns if n.endswith("/Eyeotcco.app/Contents/Info.plist")]==[c+"Info.plist"]
+                  info=plistlib.loads(z.read(c+"Info.plist"))
+                  assert info["CFBundleIdentifier"]=="io.github.jasper1515a.eyeotcco" and info["CFBundleVersion"]==info["CFBundleShortVersionString"]=="1.5.4"
+                  for n in ("MacOS/Eyeotcco","runtime/bin/java","runtime/lib/server/libjvm.dylib"):
+                      with z.open(c+n) as native: assert struct.unpack("<II",native.read(8))==(0xFEEDFACF,cpu)
+                  assert stat.S_IMODE(z.getinfo(c+"MacOS/Eyeotcco").external_attr>>16)&0o111
+                  assert c+"_CodeSignature/CodeResources" in ns
+                  jar=z.read(c+"Resources/app/Eyeotcco.jar")
+                  assert hashlib.sha256(jar).hexdigest()==expected_jar
+                  with zipfile.ZipFile(io.BytesIO(jar)) as code:
+                      assert b"Implementation-Version: 1.5.4" in code.read("META-INF/MANIFEST.MF").splitlines()
+          PY
+          (cd packages && sha256sum *.zip > inner.sha256)
+          cat packages/inner.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: draft-staging-verified-native-154
+          path: packages/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+  stage:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    needs: inspect
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: draft-staging-verified-native-154
+          path: packages
+      - name: Add absent verified ZIPs only and recheck the draft without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_TITLE: 이엇꼬 1.5.4 업데이트 · 상단 UI 크기 조절과 같은 볼륨 선택
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packages
+          sha256sum -c inner.sha256
+          api="repos/$GITHUB_REPOSITORY/releases"
+          id=$(gh api --paginate "$api?per_page=100" --slurp | jq -er --arg title "$DRAFT_TITLE" 'add | [.[]|select(.draft and (.tag_name=="v1.5.4" or .name==$title))] | select(length==1) | .[0].id')
+          check_draft() {
+            gh api "$api/$id" | jq -e --arg title "$DRAFT_TITLE" '.draft and (.tag_name=="v1.5.4" or .name==$title)' >/dev/null
+          }
+          assets() {
+            gh api --paginate "$api/$id/assets?per_page=100" --slurp | jq 'add // []' > assets.json
+          }
+          verify_asset() {
+            jq -e --arg n "$name" --arg dig "sha256:$sha" --argjson len "$bytes" '
+              [.[]|select(.name==$n)] | length==1 and (.[0]|.state=="uploaded" and .size==$len and .digest==$dig)' assets.json >/dev/null
+          }
+          for phase in preflight stage verify; do
+            check_draft; assets
+            for arch in arm64 x86_64; do
+              name="Eyeotcco-1.5.4-macOS-$arch.zip"; sha=$(sha256sum "$name" | cut -d' ' -f1); bytes=$(stat -c %s "$name")
+              count=$(jq --arg n "$name" '[.[]|select(.name==$n)]|length' assets.json)
+              if [[ "$count" != 0 ]]; then
+                if ! verify_asset; then echo "::error::Existing asset $name differs; refusing to overwrite."; exit 1; fi
+              elif [[ "$phase" == verify ]]; then
+                echo "::error::Missing staged asset $name after upload."; exit 1
+              elif [[ "$phase" == stage ]]; then
+                check_draft
+                gh api --method POST -H 'Content-Type: application/zip' --input "$name" \
+                  "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$name" \
+                  | jq -e --arg n "$name" --arg d "sha256:$sha" --argjson z "$bytes" '.name==$n and .digest==$d and .size==$z and .state=="uploaded"' >/dev/null
+              fi
+              if [[ "$phase" == verify ]]; then
+                printf '%s  %s bytes  SHA-256 %s\n' "$arch" "$bytes" "$sha"
+                printf '| %s | %s | `%s` |\n' "$arch" "$bytes" "$sha" >> summary
+              fi
+            done
+          done
+          check_draft
+          {
+            echo "Existing 1.5.4 draft #$id verified. Native build run $SOURCE_RUN at $SOURCE_HEAD."
+            echo
+            echo '| CPU | ZIP bytes | Native ZIP SHA-256 |'
+            echo '| --- | ---: | --- |'
+            cat summary
+          } >> "$GITHUB_STEP_SUMMARY"
