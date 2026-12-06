@@ -84,6 +84,8 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	private static final long serialVersionUID = -7484797594534384422L;
 
 	private final JPanel contentPane;
+	private final JPanel northPanel = new JPanel(new BorderLayout());
+	private final JLabel brand = new JLabel();
 	private final JTextField statusField;
 	private final MMLSeqView mmlSeqView;
 	private final JComboBox<NoteAlign> noteTypeSelect = new JComboBox<>(NoteAlign.values());
@@ -137,6 +139,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 				EyeotccoBrand.icon(48).getImage(), EyeotccoBrand.icon(256).getImage()));
 
 		setJMenuBar(createMenuBar());
+		TopUiScale.watchMenus(getJMenuBar(), appProperties.topUiScale);
 
 		contentPane = new JPanel();
 		initKeyAction();
@@ -144,7 +147,6 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		setContentPane(contentPane);
 		contentPane.setLayout(new BorderLayout(0, 0));
 
-		JPanel northPanel = new JPanel(new BorderLayout());
 		northPanel.setBorder(new EmptyBorder(0, 0, 7, 0));
 		contentPane.add(northPanel, BorderLayout.NORTH);
 
@@ -155,6 +157,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 
 		timeBox = new TimeBox(mmlSeqView);
 		northPanel.add(createToolBar(), BorderLayout.CENTER);
+		updateTopUiScale();
 
 		JPanel southPanel = new JPanel();
 		contentPane.add(southPanel, BorderLayout.SOUTH);
@@ -391,6 +394,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		JMenu settingMenu = new JMenu(appText("menu.setting"));
 		menuBar.add(settingMenu);
 		settingMenu.add(createLanguageMenu(appProperties.language, listener));
+		UIUtils.createGroupMenu(settingMenu, "ui.top_ui_size", appProperties.topUiScale);
 		// 表示に関わる設定
 		UIUtils.createGroupMenu(settingMenu, "menu.noteHeight", appProperties.pianoRollNoteHeight);
 		UIUtils.createGroupMenu(settingMenu, "menu.scale_color", appProperties.scaleColor);
@@ -556,12 +560,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		tools.add(top, BorderLayout.NORTH);
 		tools.add(bottom, BorderLayout.CENTER);
 
-		JLabel brand = new JLabel("<html><b style='font-size:15px'>" + EyeotccoBrand.NAME
-				+ "</b><br><span style='font-size:10px'>" + text("", EyeotccoBrand.KOREAN_NAME + " · ", "")
-				+ EyeotccoBrand.VERSION + "</span></html>",
-				EyeotccoBrand.icon(36), JLabel.LEFT);
 		brand.setName("eyeotcco.brand");
-		brand.setIconTextGap(8);
 		brand.setBorder(new EmptyBorder(0, 1, 0, 9));
 		top.add(brand);
 		JToolBar files = toolGroup();
@@ -584,7 +583,6 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		timeBox.setPreferredSize(new Dimension(240, 32));
 		top.add(timeBox);
 
-		JToolBar actions = toolGroup();
 		JButton verify = new JButton(text("Check all tracks", "전체 검사", "全トラックを検査"), new EyeotccoIcon("check"));
 		verify.setName("eyeotcco.validate");
 		verify.setToolTipText(text("Check every track for export and slur errors.", "모든 트랙의 내보내기·이음줄 오류를 검사합니다.", "全トラックの書き出しエラーとスラーを検査します。"));
@@ -592,7 +590,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		verify.setMargin(new Insets(6, 11, 6, 11));
 		verify.addActionListener(event -> ScoreValidationDialog.show(this, mmlSeqView));
 		noplayFunctions.add(new PlayStateComponent<>(verify));
-		actions.add(verify);
+		addActionGroup(top, verify);
 		JButton export = new PrimaryButton(text("Mobile export", "모바일 내보내기", "モバイル用に書き出し"), new EyeotccoIcon("export"));
 		export.setName("eyeotcco.export");
 		export.setToolTipText(text("Check all tracks and export MML for Mabinogi Mobile.", "전체 오류 검사를 거쳐 마비노기 모바일 MML을 내보냅니다.", "全トラックを検査してマビノギモバイル用の MML を書き出します。"));
@@ -601,7 +599,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		export.setActionCommand(ActionDispatcher.OTHER_MML_EXPORT);
 		export.addActionListener(listener);
 		noplayFunctions.add(new PlayStateComponent<>(export));
-		actions.add(export);
+		addActionGroup(top, export);
 		JButton scorebook = new JButton(text("Split scorebook", "악보집 분할", "楽譜集を分割"), new EyeotccoIcon("split"));
 		scorebook.setName("eyeotcco.scorebook");
 		scorebook.setToolTipText(text("Split selected parts together at automatic or manual cut positions.", "자동 분할 또는 직접 고른 자르기 위치로 모든 선택 파트를 함께 나눕니다.", "選択した全パートを、自動または手動で指定した位置で一緒に分割します。"));
@@ -609,8 +607,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		scorebook.setMargin(new Insets(6, 11, 6, 11));
 		scorebook.addActionListener(event -> ScorebookExportDialog.show(this));
 		noplayFunctions.add(new PlayStateComponent<>(scorebook));
-		actions.add(scorebook);
-		top.add(actions);
+		addActionGroup(top, scorebook);
 
 		JToolBar edit = toolGroup();
 		edit.add(toolLabel(text("Edit", "편집", "編集")));
@@ -668,6 +665,22 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		return tools;
 	}
 
+	private static void addActionGroup(JPanel row, JButton action) {
+		JToolBar group = toolGroup();
+		group.add(action);
+		row.add(group);
+	}
+
+	public void updateTopUiScale() {
+		TopUiScale scale = appProperties.topUiScale.get();
+		scale.apply(getJMenuBar(), northPanel);
+		brand.setIcon(EyeotccoBrand.icon(scale.px(36)));
+		brand.setIconTextGap(scale.px(8));
+		brand.setText("<html><b style='font-size:" + scale.px(15) + "px'>" + EyeotccoBrand.NAME
+				+ "</b><br><span style='font-size:" + scale.px(10) + "px'>" + text("", EyeotccoBrand.KOREAN_NAME + " · ", "")
+				+ EyeotccoBrand.VERSION + "</span></html>");
+	}
+
 	private static JLabel toolLabel(String text) {
 		JLabel label = new JLabel(text);
 		label.setBorder(new EmptyBorder(0, 3, 0, 7));
@@ -699,7 +712,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	}
 
 	/** Groups wrap as a whole on smaller screens instead of hiding transport or export controls. */
-	private static final class WrapRow extends JPanel {
+	static final class WrapRow extends JPanel {
 		private static final long serialVersionUID = 1L;
 		private int laidOutWidth = -1;
 		WrapRow() {
@@ -727,17 +740,19 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 			}
 			if (width <= 0) width = 1140;
 			Insets insets = getInsets();
-			int available = Math.max(1, width - insets.left - insets.right - 18);
-			int rowWidth = 0, rowHeight = 0, height = 6, widest = 0;
+			FlowLayout layout = (FlowLayout)getLayout();
+			int hgap = layout.getHgap(), vgap = layout.getVgap();
+			int available = Math.max(1, width - insets.left - insets.right - 2*hgap);
+			int rowWidth = 0, rowHeight = 0, height = 2*vgap, widest = 0;
 			for (Component child : getComponents()) if (child.isVisible()) {
 				Dimension size = child.getPreferredSize();
-				if (rowWidth > 0 && rowWidth + 9 + size.width > available) {
-					widest = Math.max(widest, rowWidth); height += rowHeight + 3; rowWidth = 0; rowHeight = 0;
+				if (rowWidth > 0 && rowWidth + hgap + size.width > available) {
+					widest = Math.max(widest, rowWidth); height += rowHeight + vgap; rowWidth = 0; rowHeight = 0;
 				}
-				rowWidth += (rowWidth == 0 ? 0 : 9) + size.width;
+				rowWidth += (rowWidth == 0 ? 0 : hgap) + size.width;
 				rowHeight = Math.max(rowHeight, size.height);
 			}
-			return new Dimension(Math.max(widest, rowWidth) + 18 + insets.left + insets.right,
+			return new Dimension(Math.max(widest, rowWidth) + 2*hgap + insets.left + insets.right,
 					height + rowHeight + insets.top + insets.bottom);
 		}
 	}

@@ -25,6 +25,7 @@ import jp.fourthline.mabiicco.ui.PianoRollScaler.MouseScrollWidth;
 import jp.fourthline.mabiicco.ui.PianoRollView;
 import jp.fourthline.mabiicco.ui.MMLSeqView.ScrollFollowMode;
 import jp.fourthline.mabiicco.ui.TimeBox;
+import jp.fourthline.mabiicco.ui.TopUiScale;
 import jp.fourthline.mabiicco.ui.color.ColorSet;
 import jp.fourthline.mabiicco.ui.color.ScaleColor;
 import jp.fourthline.mabiicco.ui.editor.VelocityEditor.VelocityWidth;
@@ -142,6 +143,7 @@ public final class MabiIccoProperties {
 
 	/** UIスケールを100%に固定する */
 	public final Property<Boolean> uiscaleDisable = new BooleanProperty("ui.scale_disable", false);
+	public final EnumProperty<TopUiScale> topUiScale = new EnumProperty<>("ui.top_ui_size", TopUiScale.values(), TopUiScale.P100);
 
 	/** Overlap mode */
 	/* 2023/04/19 のアップデートにより、重複音が問題なくできるようになったので固定値へ変更 */

@@ -28,6 +28,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ToIntFunction;
 
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
@@ -123,6 +124,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		newPopupMenu(AppResource.appText("edit.select_previous_all"), ActionDispatcher.SELECT_PREVIOUS_ALL);
 		newPopupMenu(AppResource.appText("edit.select_after_all"), ActionDispatcher.SELECT_AFTER_ALL);
 		newPopupMenu(AppResource.appText("edit.select_all_same_pitch"), ActionDispatcher.SELECT_ALL_SAME_PITCH);
+		newPopupMenu(AppResource.appText("edit.select_all_same_volume"), ActionDispatcher.SELECT_ALL_SAME_VOLUME);
 		popupMenu.add(new JSeparator());
 		addSelectedTiesMenu = new JMenuItem(text("Add slurs between selected notes", "선택한 노트 사이 이음줄 추가", "選択した音符間にスラーを追加"));
 		addSelectedTiesMenu.addActionListener(event -> editSelectedTiesFromMenu(true));
@@ -172,6 +174,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	 * Editor reset
 	 */
 	public void reset() {
+		popupTargetNote = null;
 		selectNote(null);
 		if (editObserver != null) {
 			editObserver.notifyUpdateEditState();
@@ -590,6 +593,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void mousePressed(MouseEvent e) {
+		if (SwingUtilities.isRightMouseButton(e)) popupTargetNote = null;
 		suppressTieClick = false;
 		if (e.isAltDown() && SwingUtilities.isLeftMouseButton(e) &&
 				(editMode == EditMode.SELECT || editMode == EditMode.SPLIT || editMode == EditMode.GLUE)) {
@@ -826,7 +830,9 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public boolean isSelectedNote(MMLNoteEvent event) {
-		return selectedNote.contains(event);
+		// Equal-valued notes can belong to different parts.
+		for (MMLNoteEvent note : selectedNote) if (note == event) return true;
+		return false;
 	}
 
 	/** 連続した複数のノートが選択されているかどうかを判定する */
@@ -1092,13 +1098,23 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void selectAllSamePitch() {
+		selectMatchingPopupNote(MMLNoteEvent::getNote);
+	}
+
+	@Override
+	public void selectAllSameVolume() {
+		selectMatchingPopupNote(MMLNoteEvent::getVelocity);
+	}
+
+	private void selectMatchingPopupNote(ToIntFunction<MMLNoteEvent> valueOf) {
 		MMLEventList editEventList = mmlManager.getActiveMMLPart();
-		if (editEventList != null) {
-			selectedNote.clear();
-			for (MMLNoteEvent note : editEventList.getMMLNoteEventList()) {
-				if (note.getNote() == popupTargetNote.getNote()) {
-					selectedNote.add(note);
-				}
+		if (editEventList == null || popupTargetNote == null ||
+				editEventList.searchOnTickOffset(popupTargetNote.getTickOffset()) != popupTargetNote) return;
+		int value = valueOf.applyAsInt(popupTargetNote);
+		selectedNote.clear();
+		for (MMLNoteEvent note : editEventList.getMMLNoteEventList()) {
+			if (valueOf.applyAsInt(note) == value) {
+				selectedNote.add(note);
 			}
 		}
 	}
@@ -1221,16 +1237,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	private MMLNoteEvent popupTargetNote;
 	@Override
 	public void showPopupMenu(Point point) {
-		if (MabiDLS.getInstance().getSequencer().isRecording()) {
-			return;
-		}
-
-		int tickOffset = (int)pianoRollView.convertXtoTick( point.x );
-		MMLEventList editEventList = mmlManager.getActiveMMLPart();
-		if (editEventList == null) {
-			return;
-		}
-		popupTargetNote = editEventList.searchOnTickOffset(tickOffset);
+		popupTargetNote = MabiDLS.getInstance().getSequencer().isRecording() ? null : pointToNote(point);
 		if (popupTargetNote == null) return;
 		velocityChangeMenu.setValue(popupTargetNote.getVelocity());
 		createTupletMenu.setEnabled(selectedNote.size() >= 3);

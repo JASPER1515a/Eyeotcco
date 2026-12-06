@@ -13,9 +13,12 @@ import javax.swing.UIManager;
 /** Small scale-independent toolbar glyphs, painted using the current light/dark text colour. */
 public final class EyeotccoIcon implements Icon {
     private final String kind;
-    public EyeotccoIcon(String kind) { this.kind = kind.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase(java.util.Locale.ROOT); }
-    @Override public int getIconWidth() { return 18; }
-    @Override public int getIconHeight() { return 18; }
+    private final int size;
+    public EyeotccoIcon(String kind) { this(kind.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase(java.util.Locale.ROOT), 18); }
+    private EyeotccoIcon(String kind, int size) { this.kind = kind; this.size = size; }
+    public EyeotccoIcon atSize(int pixels) { return size == pixels ? this : new EyeotccoIcon(kind, pixels); }
+    @Override public int getIconWidth() { return size; }
+    @Override public int getIconHeight() { return size; }
     private static void path(Graphics2D g, boolean fill, double... points) {
         Path2D p = new Path2D.Double(); p.moveTo(points[0], points[1]);
         for (int i = 2; i < points.length; i += 2) p.lineTo(points[i], points[i + 1]);
@@ -25,6 +28,7 @@ public final class EyeotccoIcon implements Icon {
         Graphics2D g = (Graphics2D) graphics.create();
         try {
             g.translate(x, y);
+            g.scale(size / 18.0, size / 18.0);
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             Color color = c == null ? UIManager.getColor("Label.foreground") : c.getForeground();
             if (c != null && !c.isEnabled()) color = UIManager.getColor("Label.disabledForeground");

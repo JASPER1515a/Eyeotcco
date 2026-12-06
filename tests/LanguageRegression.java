@@ -73,11 +73,13 @@ public final class LanguageRegression {
         equal(version, AppResource.getVersionText());
         if (!AppResource.getAppTitle().endsWith(" | " + version)) throw new AssertionError(AppResource.getAppTitle());
         String[] labels = switch (expected) {
-            case "ko" -> new String[] {"파일", "류트,N", "연습", "언어"};
-            case "ja" -> new String[] {"ファイル", "リュート,N", "練習", "言語"};
-            default -> new String[] {"File", "Lute,N", "Practice", "Language"};
+            case "ko" -> new String[] {"파일", "류트,N", "연습", "언어", "상단 UI 크기", "같은 볼륨의 노트 전체 선택"};
+            case "ja" -> new String[] {"ファイル", "リュート,N", "練習", "言語", "上部 UI のサイズ", "同じ音量の音符をすべて選択"};
+            default -> new String[] {"File", "Lute,N", "Practice", "Language", "Top UI size", "Select all notes with the same volume"};
         };
         equal(labels[0], AppResource.appText("menu.file"));
+        equal(labels[4], AppResource.appText("ui.top_ui_size"));
+        equal(labels[5], AppResource.appText("edit.select_all_same_volume"));
         equal(labels[1], ResourceBundle.getBundle("instrument", new ResourceLoader()).getString("0"));
         String rank = ResourceBundle.getBundle("rank", new ResourceLoader()).getString("RANK_t");
         equal(labels[2], rank.substring(rank.lastIndexOf(',') + 1).strip());

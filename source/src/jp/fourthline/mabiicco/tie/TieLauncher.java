@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -17,7 +18,9 @@ public final class TieLauncher {
         Path appRoot = Path.of(System.getProperty("app.path", ".")).toAbsolutePath().normalize();
         String platform = System.getProperty("os.name", "");
         configureSoundbank(originalHome, appRoot, platform);
-        if (platform.startsWith("Windows") && System.getProperty("app.path") != null) startUpdateCheck(appRoot);
+        if (platform.startsWith("Windows") && System.getProperty("app.path") != null) {
+            startUpdateCheck(appRoot, windowsDataDirectory(originalHome).resolve("Eyeotcco/Updates"));
+        }
         Path settingsHome = appRoot.resolve("user-data");
         Files.createDirectories(settingsHome);
         Path ownConfig = settingsHome.resolve(".mabiicco.config");
@@ -61,8 +64,7 @@ public final class TieLauncher {
         Path data;
         Path legacy = appRoot.resolve("soundpack/Eopneunbyeol.dls");
         if (platform.startsWith("Windows")) {
-            String local = System.getenv("LOCALAPPDATA");
-            data = local == null || local.isBlank() ? home.resolve("AppData/Local") : Path.of(local);
+            data = windowsDataDirectory(home);
         } else if (platform.startsWith("Mac")) {
             data = home.resolve("Library/Application Support");
             String bundle = System.getProperty("eyeotcco.bundle");
@@ -77,14 +79,31 @@ public final class TieLauncher {
         }
     }
 
-    private static void startUpdateCheck(Path appRoot) {
+    private static Path windowsDataDirectory(Path home) {
+        String local = System.getenv("LOCALAPPDATA");
+        return local == null || local.isBlank() ? home.resolve("AppData/Local") : Path.of(local);
+    }
+
+    private static void startUpdateCheck(Path appRoot, Path updateDirectory) {
         Path updater = appRoot.resolve("Eyeotcco.Update.exe");
+        String message;
         try {
             if (Files.isRegularFile(updater)) {
                 new ProcessBuilder(updater.toString()).directory(appRoot.toFile()).start();
+                return;
             }
+            // The Windows MSI installs this inventory. Portable samples omit it and the updater.
+            if (!Files.isRegularFile(appRoot.resolve("파일검증.json"))) return;
+            message = "Updater unavailable: repair the Eyeotcco Windows MSI installation.";
         } catch (IOException | SecurityException e) {
-            System.err.println("Eyeotcco update check: " + e.getMessage());
+            message = "Updater could not start: check whether Windows allows Eyeotcco.Update.exe to run.";
+        }
+        System.err.println("Eyeotcco update check: " + message);
+        try {
+            Files.createDirectories(updateDirectory);
+            Files.writeString(updateDirectory.resolve("last-status.txt"), Instant.now() + " " + message);
+        } catch (IOException | SecurityException e) {
+            System.err.println("Eyeotcco update check: unable to save the launcher status.");
         }
     }
 }

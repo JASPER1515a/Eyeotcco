@@ -7,6 +7,7 @@ package jp.fourthline.mabiicco.ui;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -32,6 +33,9 @@ public final class LevelMonitor extends JComponent implements ISoundDataLine {
 
 	private final boolean dlsChain;
 	private int paintCode = -1; // アイドル時用負荷低減用.
+	private double displayScale = 1.0;
+
+	void setDisplayScale(double scale) { displayScale = scale; }
 
 	public static final class DataChannel {
 		private int max;
@@ -161,16 +165,18 @@ public final class LevelMonitor extends JComponent implements ISoundDataLine {
 		g.setColor(borderColor.get());
 		g.drawRect(0, 0, getWidth()-1, getHeight()-1);
 
+		Graphics2D bars = (Graphics2D)g.create();
+		bars.scale(displayScale, displayScale);
 		int barH = 6;
-		int y = getHeight() / 2;
+		int y = (int)(getHeight() / displayScale) / 2;
 		int leftY = (y - barH) / 2;
 		int RightY = y + leftY - 1;
 		int x = 2;
 
-		int code = left.paint(g, x, leftY, barH) << 16;
-		code += right.paint(g, x, RightY, barH);
+		int code = left.paint(bars, x, leftY, barH) << 16;
+		code += right.paint(bars, x, RightY, barH);
 		paintCode = code;
 
-		g.dispose();
+		bars.dispose();
 	}
 }

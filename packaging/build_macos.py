@@ -98,7 +98,7 @@ def build(args):
         launcher.chmod(0o755)
         info = {"CFBundleExecutable": "Eyeotcco", "CFBundleName": "Eyeotcco",
                 "CFBundleIdentifier": "io.github.jasper1515a.eyeotcco", "CFBundlePackageType": "APPL",
-                "CFBundleShortVersionString": RELEASE_SERIES + ".0", "CFBundleVersion": VERSION,
+                "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
                 "CFBundleGetInfoString": "Eyeotcco " + RELEASE_SERIES + " Beta",
                 "CFBundleIconFile": "Eyeotcco.icns", "CFBundleDevelopmentRegion": "en",
                 "CFBundleLocalizations": ["en", "ko", "ja"], "NSHighResolutionCapable": True}

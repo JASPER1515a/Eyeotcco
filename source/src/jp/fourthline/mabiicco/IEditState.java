@@ -23,6 +23,7 @@ public interface IEditState {
 	void selectPreviousAll();
 	void selectAfterAll();
 	void selectAllSamePitch();
+	void selectAllSameVolume();
 	void setTempMute(boolean mute);
 	void setTempMuteAll();
 	void convertTuplet();

@@ -59,6 +59,8 @@ def compile_editor(args, stage, work):
     tests.mkdir()
     test_cp = str(editor) + os.pathsep + cp
     regression_tests = {
+        "SameVolumeSelectionRegression.java": "SameVolumeSelectionRegression",
+        "TopUiScaleRegression.java": "jp.fourthline.mabiicco.ui.TopUiScaleRegression",
         "TieMultiSelectRegression.java": "TieMultiSelectRegression",
         "MobileFluteGainRegression.java": "MobileFluteGainRegression",
         "SoundpackSelectionRegression.java": "SoundpackSelectionRegression",

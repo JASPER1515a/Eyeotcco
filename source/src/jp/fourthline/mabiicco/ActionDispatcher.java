@@ -48,6 +48,7 @@ import jp.fourthline.mabiicco.ui.MMLErrView;
 import jp.fourthline.mabiicco.ui.DLSSetupDialog;
 import jp.fourthline.mabiicco.ui.MMLSeqView;
 import jp.fourthline.mabiicco.ui.MainFrame;
+import jp.fourthline.mabiicco.ui.TopUiScale;
 import jp.fourthline.mabiicco.ui.PianoRollScaler.MouseScrollWidth;
 import jp.fourthline.mabiicco.ui.PianoRollView;
 import jp.fourthline.mabiicco.ui.PolyphonyMonitor;
@@ -126,6 +127,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	@Action public static final String SELECT_PREVIOUS_ALL = "select_previous_all";
 	@Action public static final String SELECT_AFTER_ALL = "select_after_all";
 	@Action public static final String SELECT_ALL_SAME_PITCH = "select_all_same_pitch";
+	@Action public static final String SELECT_ALL_SAME_VOLUME = "select_all_same_volume";
 	@Action public static final String MML_IMPORT = "mml_import";
 	@Action public static final String MML_EXPORT = "mml_export";
 	@Action public static final String SWITCH_TRACK_NEXT = "switch_track_next";
@@ -307,6 +309,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		actionMap.put(SELECT_PREVIOUS_ALL, t -> this.selectAction(() -> editState.selectPreviousAll()));
 		actionMap.put(SELECT_AFTER_ALL, t -> this.selectAction(() -> editState.selectAfterAll()));
 		actionMap.put(SELECT_ALL_SAME_PITCH, t -> this.selectAction(() -> editState.selectAllSamePitch()));
+		actionMap.put(SELECT_ALL_SAME_VOLUME, t -> this.selectAction(() -> editState.selectAllSameVolume()));
 		actionMap.put(MML_IMPORT, t -> mmlSeqView.mmlImport());
 		actionMap.put(MML_EXPORT, t -> mmlSeqView.mmlExport());
 		actionMap.put(SWITCH_TRACK_NEXT, t -> mmlSeqView.switchTrack(true));
@@ -898,6 +901,9 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 				// ノートの表示している高さを変更する.
 				mmlSeqView.setPianoRollHeightScale(h);
 				appProperties.pianoRollNoteHeight.set(h);
+			} else if (o instanceof TopUiScale size) {
+				appProperties.topUiScale.set(size);
+				mainFrame.updateTopUiScale();
 			} else if (o instanceof ScaleColor color) {
 				// 音階表示を変更する.
 				mmlSeqView.setScaleColor(color);
@@ -917,6 +923,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 				if (laf != null) {
 					appProperties.laf.set(laf);
 					updateUIComponents.forEach(t -> SwingUtilities.updateComponentTreeUI(t));
+					mainFrame.updateTopUiScale();
 					initializeFileChooser(); // WindowsUIでは updateUIしたあと詳細表示切り替えでNullPointerExceptionになるので、オブジェクトから再生成する.
 					mainFrame.repaint();
 				}
