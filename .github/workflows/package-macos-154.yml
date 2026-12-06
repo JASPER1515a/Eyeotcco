@@ -110,13 +110,18 @@ jobs:
           /bin/sh -n "$c/Resources/Eyeotcco-launch.sh"
           ditto "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
           ditto "$oldc/runtime" "$c/runtime"
-          for f in "$c/MacOS/Eyeotcco" "$c/runtime/bin/java" "$c/runtime/lib/server/libjvm.dylib"; do
+          # The copied launcher's old signature still binds the 1.5.3 Info.plist.
+          # Authenticate it against the already verified old app before signing the new bundle.
+          cmp "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
+          lipo "$c/MacOS/Eyeotcco" -verify_arch "$ARCH"
+          for f in "$c/runtime/bin/java" "$c/runtime/lib/server/libjvm.dylib"; do
             lipo "$f" -verify_arch "$ARCH"
             codesign --verify --strict "$f"
           done
           test ! -e "$c/Resources/soundpack"
           codesign --force --sign - --timestamp=none "$app"
           codesign --verify --deep --strict "$app"
+          codesign --verify --strict "$c/MacOS/Eyeotcco"
           archive="packages/Eyeotcco-1.5.4-macOS-$ARCH.zip"
           ditto -c -k --sequesterRsrc --keepParent "$(dirname "$app")" raw.zip
           # Normalize to the ordinary ZIP layout accepted by the installed updater.
