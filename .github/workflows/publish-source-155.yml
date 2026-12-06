@@ -1,0 +1,131 @@
+name: Prepare verified Eyeotcco 1.5.5 source, tag and release draft
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-source-155.yml']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: eyeotcco-source-publication
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify the prior release and source delta, preserving independent workflows and commit history
+        shell: bash
+        env:
+          SOURCE_DELTA_GZIP_BASE64: |
+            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
+            3q+V5K8wdQbsyJmwx89nhfRPLKu77m4WAAA=
+        run: |
+          set -euo pipefail
+          old=$(git rev-parse HEAD)
+          prior=$(git rev-parse 'refs/tags/v1.5.4^{commit}')
+          test "$prior" = a8452000c057102f0713eb9c9955a5450138d61d
+          git merge-base --is-ancestor "$prior" "$old"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$old"
+          work=$(mktemp -d)
+          printf '%s' "$SOURCE_DELTA_GZIP_BASE64" | base64 -d | gzip -dc > "$work/source.patch"
+          printf '%s  %s\n' 'c3ffda4e29947de4933489d0b879a5eb18a3e162d39cc870fac7fc36a95ddf8a' "$work/source.patch" | sha256sum --check
+          project_source() (
+            export GIT_INDEX_FILE="$work/source.index"
+            git read-tree "$1"
+            git ls-files -z -- .github/workflows/ > "$work/workflows"
+            git update-index --force-remove -z --stdin < "$work/workflows"
+            git write-tree
+          )
+          test "$(project_source "$prior")" = d104b1b65f513d727167ef74c9107fd8be3275f1
+          tag=$(git ls-remote origin refs/tags/v1.5.5 | cut -f1)
+          if [[ -z "$tag" ]]; then
+            test "$(project_source "$old")" = d104b1b65f513d727167ef74c9107fd8be3275f1
+            export GIT_INDEX_FILE="$work/publish.index"
+            git read-tree "$old"
+            git apply --cached --whitespace=nowarn --check "$work/source.patch"
+            git apply --cached --whitespace=nowarn "$work/source.patch"
+            tree=$(git write-tree)
+            git diff-tree --exit-code -r "$old" "$tree" -- .github/workflows/
+            test "$(project_source "$tree")" = fe164755d24cb4ca01229ebc2b9b6e4a09cd434d
+            test "$(git show "$tree:VERSION" | tr -d '\r\n')" = 1.5.5
+            tag=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$tree" -p "$old" -m 'Release Eyeotcco 1.5.5 with corrected macOS updater validation')
+            git push --atomic origin "$tag:refs/heads/main" "$tag:refs/tags/v1.5.5"
+          else
+            test "$tag" = "$(git rev-parse 'refs/tags/v1.5.5^{commit}')"
+            git merge-base --is-ancestor "$tag" "$old"
+            test "$(project_source "$tag^")" = d104b1b65f513d727167ef74c9107fd8be3275f1
+            test "$(project_source "$tag")" = fe164755d24cb4ca01229ebc2b9b6e4a09cd434d
+            git diff-tree --exit-code -r "$tag^" "$tag" -- .github/workflows/
+          fi
+          test "$(git ls-remote origin refs/tags/v1.5.5 | cut -f1)" = "$tag"
+          echo "TAG_SHA=$tag" >> "$GITHUB_ENV"
+          git show "$tag:RELEASE.md" > "$RUNNER_TEMP/release155.md"
+          printf 'Source and tag v1.5.5 at `%s`.\n' "$tag" >> "$GITHUB_STEP_SUMMARY"
+      - name: Create only a draft for the verified tag, without publishing or modifying another release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: 이엇꼬 1.5.5 업데이트
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          gh api --method GET --paginate "$api?per_page=100" --slurp > "$RUNNER_TEMP/releases155.json"
+          num=$(jq --arg title "$TITLE" '[.[][] | select(.tag_name=="v1.5.5" or .name==$title)]|length' "$RUNNER_TEMP/releases155.json")
+          if [[ "$num" == 0 ]]; then
+            jq -n --arg title "$TITLE" --arg target "$TAG_SHA" --rawfile body "$RUNNER_TEMP/release155.md" '{tag_name:"v1.5.5",target_commitish:$target,name:$title,body:$body,draft:true,prerelease:false}' |
+              gh api --method POST "$api" --input - > "$RUNNER_TEMP/receipt155.json"
+          elif [[ "$num" == 1 ]]; then
+            jq --arg title "$TITLE" '[.[][] | select(.tag_name=="v1.5.5" or .name==$title)] | first' "$RUNNER_TEMP/releases155.json" > "$RUNNER_TEMP/receipt155.json"
+          else
+            echo "::error::Multiple 1.5.5 candidates; refusing to write." >&2
+            exit 1
+          fi
+          id=$(jq -er --arg title "$TITLE" 'select(.draft==true and .prerelease==false and .tag_name=="v1.5.5" and .name==$title) | .id' "$RUNNER_TEMP/receipt155.json")
+          gh api --method GET "$api/$id" | jq -e --arg title "$TITLE" 'select(.draft==true and .tag_name=="v1.5.5" and .name==$title) | {id,tag_name,draft,name}'
+          printf 'Prepared draft release #%s. No binaries or public release were created by this workflow.\n' "$id" >> "$GITHUB_STEP_SUMMARY"
+
