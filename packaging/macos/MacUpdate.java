@@ -160,7 +160,7 @@ public final class MacUpdate {
                         || !"Eyeotcco".equals(info(candidate,"CFBundleExecutable"))) throw new IOException("Wrong app in archive");
                     Path java = candidate.resolve("Contents/runtime/bin/java");
                     if (!Files.isExecutable(java)) throw new IOException("Runtime missing");
-                    run("/usr/bin/lipo","-verify_arch",arch,java.toString());
+                    run("/usr/bin/lipo",java.toString(),"-verify_arch",arch);
                     run("/usr/bin/codesign","--verify","--deep","--strict",candidate.toString());
                     String quarantine = run("/usr/bin/xattr","-p","com.apple.quarantine",zip.toString());
                     run("/usr/bin/xattr","-w","com.apple.quarantine",quarantine,candidate.toString());
