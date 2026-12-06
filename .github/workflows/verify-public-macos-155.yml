@@ -1,0 +1,112 @@
+name: Verify the published 1.5.5 Mac updater on both CPUs
+on:
+  push:
+    paths: ['.github/workflows/verify-public-macos-155.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            old_sha: eada031f65179c8cd702b9bb29889d3a688584bf9db19756da17bcd39f3d720b
+          - runner: macos-15-intel
+            arch: x86_64
+            old_sha: 845ad9ab3784f242606d2877cf44b0bb59c57a12333ae1ea967596b01a55c22e
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      ARCH: ${{ matrix.arch }}
+      OLD_SHA: ${{ matrix.old_sha }}
+      EDITOR_SHA: 87011432d443727cc3c99364951b6b08bba5a0b612ca8bde78b67c8f8a8fc832
+    steps:
+      - name: Use the published, fixed 1.5.5 worker to upgrade a separate pristine 1.5.4 app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          root=$(mktemp -d "$RUNNER_TEMP/Real Eyeotcco Upgrade.XXXXXX")
+          cd "$root"
+          mkdir 'Applications' 'user data'
+          origin=https://github.com/JASPER1515a/Eyeotcco/releases
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$origin/download/v1.5.4/Eyeotcco-1.5.4-macOS-$ARCH.zip" -o old.zip
+          printf '%s  old.zip\n' "$OLD_SHA" | shasum -a 256 -c -
+          case "$ARCH" in
+            arm64) donor_sha=8707f05ea7a36d64113f777bf7cb3850e46d0a80b8d511df64b949fa33665322;;
+            x86_64) donor_sha=62fc718a73c8c92f447e278ec91afe981e143939a39776582e40bede88f58626;;
+          esac
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$origin/download/v1.5.5/Eyeotcco-1.5.5-macOS-$ARCH.zip" -o fixed.zip
+          printf '%s  fixed.zip\n' "$donor_sha" | shasum -a 256 -c -
+          ditto -x -k fixed.zip donor
+          donor="$root/donor/Eyeotcco-1.5.5-macOS/Eyeotcco.app"
+          codesign --verify --deep --strict "$donor"
+          d="$donor/Contents"
+          test "$(plutil -extract CFBundleVersion raw "$d/Info.plist")" = 1.5.5
+          lipo "$d/runtime/bin/java" -verify_arch "$ARCH"
+          printf '%s  %s\n' 4c25ad387f6f7d18bb9a6775a091fa2eee32071cf25b967fd0946b5f88170e22 "$d/Resources/updater/MacUpdate.class" | shasum -a 256 -c -
+          ditto -x -k old.zip initial
+          app="$root/Applications/Eyeotcco.app"
+          data="$root/user data"
+          mv initial/Eyeotcco-1.5.4-macOS/Eyeotcco.app "$app"
+          c="$app/Contents"
+          version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$c/Info.plist"; }
+          test "$(version)" = 1.5.4
+          codesign --verify --deep --strict "$app"
+          lipo "$c/runtime/bin/java" -verify_arch "$ARCH"
+          mkdir -p "$data/user-data"
+          printf '%s\n' 'preserve this user preference marker' > "$data/user-data/keep"
+          marker=$(shasum -a 256 "$data/user-data/keep")
+          # Hold the same POSIX record lock as an open editor. The original worker must wait until it is released.
+          python3 - "$data" <<'PY' &
+          import fcntl, pathlib, sys, time
+          data=pathlib.Path(sys.argv[1])
+          with (data/"editors.lock").open("a+b") as lock:
+              fcntl.lockf(lock, fcntl.LOCK_SH)
+              (data/"reader-ready").touch()
+              deadline=time.monotonic()+540
+              while not (data/"reader-quit").exists() and time.monotonic()<deadline:
+                  time.sleep(0.1)
+          PY
+          reader=$!
+          trap 'touch "$data/reader-quit"' EXIT
+          for ((i=0; i<50; ++i)); do [[ ! -e "$data/reader-ready" ]] || break; sleep 0.1; done
+          test -e "$data/reader-ready"
+          # A manually obtained 1.5.5 donor supplies its unchanged worker. No legacy-only upgrade claim, feed override, cache seeding or re-signing.
+          "$d/runtime/bin/java" -cp "$d/Resources/updater" MacUpdate --worker "$app" "$data" >worker.log 2>&1 &
+          worker=$!
+          status="$data/last-update.txt"
+          for ((i=0; i<360; ++i)); do
+            if [[ -f "$status" ]] && grep -Fq 'Downloaded 1.5.5; will install after all editor windows close.' "$status"; then break; fi
+            if ! kill -0 "$worker" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat "$status" worker.log || true
+          grep -Fq 'Downloaded 1.5.5; will install after all editor windows close.' "$status"
+          test "$(version)" = 1.5.4
+          downloaded="$data/updates/Eyeotcco-1.5.5-macOS-$ARCH.zip"
+          test -s "$downloaded"
+          downloaded_sha=$(shasum -a 256 "$downloaded" | cut -d' ' -f1)
+          test "$downloaded_sha" = "$donor_sha"
+          quarantine=$(xattr -p com.apple.quarantine "$downloaded")
+          test -n "$quarantine"
+          touch "$data/reader-quit"
+          wait "$reader"
+          wait "$worker"
+          cat "$status"
+          grep -Eq ' Installed 1\.5\.5$' "$status"
+          test "$(version)" = 1.5.5
+          test "$(plutil -extract CFBundleShortVersionString raw "$c/Info.plist")" = 1.5.5
+          test "$(plutil -extract CFBundleIdentifier raw "$c/Info.plist")" = io.github.jasper1515a.eyeotcco
+          codesign --verify --deep --strict "$app"
+          lipo "$c/runtime/bin/java" -verify_arch "$ARCH"
+          printf '%s  %s\n' "$EDITOR_SHA" "$c/Resources/app/Eyeotcco.jar" | shasum -a 256 -c -
+          test "$(xattr -p com.apple.quarantine "$app")" = "$quarantine"
+          cmp "$d/Resources/updater/MacUpdate.class" "$c/Resources/updater/MacUpdate.class"
+          test ! -e "$downloaded"
+          test "$(shasum -a 256 "$data/user-data/keep")" = "$marker"
+          printf 'Public 1.5.5 worker on %s installed the official 1.5.5 over a pristine 1.5.4 app after editor lock release. Native ZIP SHA-256 `%s`; verified code signature, editor JAR and preserved quarantine.\n' "$ARCH" "$downloaded_sha" >> "$GITHUB_STEP_SUMMARY"
