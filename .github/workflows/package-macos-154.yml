@@ -1,0 +1,425 @@
+name: Verify macOS packages for Eyeotcco 1.5.4
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/package-macos-154.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            prior_sha: ac91d73cb47fbdd88d7bae8a99557a4d050deec9c0f0082a0be97a3a154b5c50
+          - runner: macos-15-intel
+            arch: x86_64
+            prior_sha: 007941265ac2ecc9992c808163cf4d257ac92eb786803a9bdd3fb1e607f5f183
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      ARCH: ${{ matrix.arch }}
+      PRIOR_SHA: ${{ matrix.prior_sha }}
+      GENERIC_SHA: 9545620c9b595e4d9258e950cc74dee664e18d304eb631a707c2d2234f406ee9
+      EDITOR_SHA: 5967dfbe328b2013d57f159ff69bc47a009488397d6e480bb95a6e24aaf6b432
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Read and authenticate the immutable base and final editor assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          api="repos/$GITHUB_REPOSITORY/releases"
+          id=$(gh api --paginate "$api?per_page=100" --slurp | jq -er 'add | [.[]|select(.tag_name=="v1.5.4")] | select(length==1) | .[0].id')
+          asset=$(gh api --paginate "$api/$id/assets?per_page=100" --slurp | jq -er 'add | [.[]|select(.name=="Eyeotcco-1.5.4-macOS.zip" and .state=="uploaded")] | select(length==1) | .[0].id')
+          gh api -H 'Accept: application/octet-stream' "$api/assets/$asset" > generic.zip
+          gh release download v1.5.3 --repo "$GITHUB_REPOSITORY" --pattern "Eyeotcco-1.5.3-macOS-$ARCH.zip" --output old.zip
+          printf '%s  generic.zip\n%s  old.zip\n' "$GENERIC_SHA" "$PRIOR_SHA" | shasum -a 256 -c -
+      - name: Build, sign locally on the runner, and verify the extracted native bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir old new verify qa packages
+          ditto -x -k old.zip old
+          ditto -x -k generic.zip new
+          prior="old/Eyeotcco-1.5.3-macOS/Eyeotcco.app"
+          app="new/Eyeotcco-1.5.4-macOS/Eyeotcco.app"
+          oldc="$prior/Contents"; c="$app/Contents"
+          test "$(plutil -extract CFBundleVersion raw "$oldc/Info.plist")" = 1.5.3
+          test "$(plutil -extract CFBundleVersion raw "$c/Info.plist")" = 1.5.4
+          test "$(plutil -extract CFBundleShortVersionString raw "$c/Info.plist")" = 1.5.4
+          test "$(plutil -extract CFBundleIdentifier raw "$c/Info.plist")" = io.github.jasper1515a.eyeotcco
+          codesign --verify --deep --strict "$prior"
+          printf '%s  %s\n' "$EDITOR_SHA" "$c/Resources/app/Eyeotcco.jar" | shasum -a 256 -c -
+          mv "$c/MacOS/Eyeotcco" "$c/Resources/Eyeotcco-launch.sh"
+          /bin/sh -n "$c/Resources/Eyeotcco-launch.sh"
+          ditto "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
+          ditto "$oldc/runtime" "$c/runtime"
+          for f in "$c/MacOS/Eyeotcco" "$c/runtime/bin/java" "$c/runtime/lib/server/libjvm.dylib"; do
+            lipo "$f" -verify_arch "$ARCH"
+            codesign --verify --strict "$f"
+          done
+          test ! -e "$c/Resources/soundpack"
+          codesign --force --sign - --timestamp=none "$app"
+          codesign --verify --deep --strict "$app"
+          archive="packages/Eyeotcco-1.5.4-macOS-$ARCH.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$(dirname "$app")" raw.zip
+          # Normalize to the ordinary ZIP layout accepted by the installed updater.
+          python3 - "$archive" <<'PY'
+          import shutil, sys, zipfile
+          with zipfile.ZipFile("raw.zip") as src, zipfile.ZipFile(sys.argv[1], "w") as dst:
+              for item in sorted(src.infolist(), key=lambda i:i.filename):
+                  node = zipfile.ZipInfo(item.filename, (2026, 12, 6, 0, 0, 0))
+                  node.create_system, node.external_attr = 3, item.external_attr
+                  node.compress_type = zipfile.ZIP_STORED if item.is_dir() else zipfile.ZIP_DEFLATED
+                  with src.open(item) as inp, dst.open(node, "w") as out:
+                      shutil.copyfileobj(inp, out, 1 << 20)
+          PY
+          cat > qa/ArchiveProbe.java <<'JAVA'
+          import java.nio.file.Path;
+          class ArchiveProbe {
+              public static void main(String[] args) throws Exception {
+                  System.out.println(MacUpdateArchive.validate(Path.of(args[0])));
+              }
+          }
+          JAVA
+          "$JAVA_HOME/bin/javac" --release 17 -cp "$oldc/Resources/updater" -d qa qa/ArchiveProbe.java
+          "$oldc/runtime/bin/java" -cp "qa:$oldc/Resources/updater" ArchiveProbe "$archive"
+          ditto -x -k "$archive" verify
+          actual="verify/Eyeotcco-1.5.4-macOS/Eyeotcco.app"
+          codesign --verify --deep --strict "$actual"
+          diff -qr "$oldc/runtime" "$actual/Contents/runtime"
+          cmp "$c/Resources/app/Eyeotcco.jar" "$actual/Contents/Resources/app/Eyeotcco.jar"
+      - name: Run the editor audio and both new editing regression tests on the native runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > qa/MacRuntimeSmoke.java <<'JAVA'
+          import com.sun.media.sound.AudioSynthesizer;
+          import java.io.ByteArrayInputStream;
+          import java.nio.ByteBuffer;
+          import java.nio.ByteOrder;
+          import java.nio.file.Path;
+          import java.util.Map;
+          import javax.sound.midi.MidiSystem;
+          import javax.sound.midi.Patch;
+          import javax.sound.midi.Soundbank;
+          import javax.sound.sampled.AudioFileFormat;
+          import javax.sound.sampled.AudioFormat;
+          import javax.sound.sampled.AudioInputStream;
+          import javax.sound.sampled.AudioSystem;
+          import jp.fourthline.mmlTools.core.MMLTickTable;
+          
+          /** Exercise the distributed editor classpath and synth without an audio device. */
+          public final class MacRuntimeSmoke {
+              public static void main(String[] args) throws Exception {
+                  if (args.length == 1 && args[0].equals("--output-device")) {
+                      var format = new AudioFormat(44100, 16, 2, true, false);
+                      try (var line = AudioSystem.getSourceDataLine(format)) {
+                          line.open(format);
+                          line.start();
+                          line.write(new byte[2048], 0, 2048);
+                          System.out.println(line.getLineInfo());
+                      }
+                      return;
+                  }
+                  Class.forName("jp.fourthline.mabiicco.tie.TieLauncher");
+                  Class.forName("jp.fourthline.mabiicco.MabiIcco");
+                  Class.forName("com.formdev.flatlaf.FlatLightLaf");
+                  Class.forName("org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream");
+                  if (!MMLTickTable.getInstance().verify()) throw new AssertionError("Missing editor tick table");
+                  if (args.length == 0) {
+                      render(null, 0, null);
+                      return;
+                  }
+                  if (args.length != 2) throw new IllegalArgumentException("Expected a DLS file and evidence directory");
+                  Soundbank bank = MidiSystem.getSoundbank(Path.of(args[0]).toFile());
+                  if (!"Eopneunbyeol Playback Sound Pack".equals(bank.getName())) throw new AssertionError(bank.getName());
+                  Path evidence = Path.of(args[1]);
+                  for (int program : new int[] {0, 2, 5, 6, 21, 22, 24, 29, 40, 41, 42, 43, 66, 68, 77}) {
+                      String filename = switch (program) {
+                          case 5 -> "flute.wav";
+                          case 21 -> "piano.wav";
+                          default -> "program-" + program + ".wav";
+                      };
+                      render(bank, program, evidence.resolve(filename));
+                  }
+              }
+          
+              private static void render(Soundbank bank, int program, Path output) throws Exception {
+                  var format = new AudioFormat(44100, 16, 2, true, false);
+                  try (var synth = (AudioSynthesizer) MidiSystem.getSynthesizer();
+                       var audio = synth.openStream(format, Map.of("load default soundbank", bank == null))) {
+                      if (bank != null) {
+                          var patch = bank.getInstrument(new Patch(0, program));
+                          if (patch == null || !synth.loadInstrument(patch)) throw new AssertionError("Missing preset " + program);
+                      }
+                      var channel = synth.getChannels()[0];
+                      channel.programChange(0, program);
+                      // The mobile percussion presets use virtual keys 60–63 for their four recorded hits.
+                      channel.noteOn(program == 66 || program == 68 ? 60 : 72, 100);
+                      byte[] pcm = audio.readNBytes(44100 * format.getFrameSize());
+                      var samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+                      int peak = 0;
+                      while (samples.hasRemaining()) peak = Math.max(peak, Math.abs((int) samples.get()));
+                      if (peak <= 256) throw new AssertionError("Silent preset " + program + " (peak " + peak + ")");
+                      if (output != null) {
+                          try (var wav = new AudioInputStream(new ByteArrayInputStream(pcm), format, pcm.length / format.getFrameSize())) {
+                              AudioSystem.write(wav, AudioFileFormat.Type.WAVE, output.toFile());
+                          }
+                      }
+                      System.out.println("Preset " + program + ": peak " + peak);
+                  }
+              }
+          }
+          JAVA
+          cat > qa/SameVolumeSelectionRegression.java <<'JAVA'
+          import java.awt.Point;
+          import java.awt.event.InputEvent;
+          import java.awt.event.MouseEvent;
+          import java.lang.reflect.Proxy;
+          import java.util.Arrays;
+          import java.util.List;
+          import javax.sound.midi.Sequencer;
+          import javax.swing.JMenuItem;
+          import javax.swing.JPopupMenu;
+          import javax.swing.SwingUtilities;
+          
+          import jp.fourthline.mabiicco.ActionDispatcher;
+          import jp.fourthline.mabiicco.midi.MabiDLS;
+          import jp.fourthline.mabiicco.ui.IMMLManager;
+          import jp.fourthline.mabiicco.ui.PianoRollView;
+          import jp.fourthline.mabiicco.ui.editor.MMLEditor;
+          import jp.fourthline.mmlTools.MMLEventList;
+          import jp.fourthline.mmlTools.MMLNoteEvent;
+          
+          /** Right-click hit testing, selection scope and a subsequent batch edit on the Swing EDT. */
+          public final class SameVolumeSelectionRegression {
+              private final MMLEventList melody = new MMLEventList("v15c4v0d4v15d4r4v0f4v7a4");
+              private final MMLEventList harmony = new MMLEventList("v0c4d4");
+              private MMLEventList current = melody;
+              private final PianoRollView roll = new PianoRollView();
+              private final MMLEditor editor;
+              private int scoreChanges;
+          
+              private SameVolumeSelectionRegression() {
+                  IMMLManager manager = (IMMLManager) Proxy.newProxyInstance(IMMLManager.class.getClassLoader(),
+                          new Class<?>[]{IMMLManager.class}, (proxy, method, args) -> switch (method.getName()) {
+                              case "getActiveMMLPart" -> current;
+                              case "getActiveMMLPartStartOffset" -> 0;
+                              case "updateActivePart", "generateActiveTrack" -> { scoreChanges++; yield null; }
+                              default -> throw new AssertionError("Unexpected manager call: " + method);
+                          });
+                  editor = new MMLEditor(null, null, roll, manager);
+                  editor.setEditStateObserver(() -> {});
+              }
+          
+              private Point point(MMLNoteEvent note) {
+                  return new Point(roll.convertTicktoX(note.getTickOffset()) + 2,
+                          roll.convertNote2Y(note.getNote()) + roll.getNoteHeight() / 2);
+              }
+          
+              private void rightClick(Point p) {
+                  editor.mousePressed(new MouseEvent(roll, MouseEvent.MOUSE_PRESSED, 1,
+                          InputEvent.BUTTON3_DOWN_MASK, p.x, p.y, 1, false, MouseEvent.BUTTON3));
+              }
+          
+              private static void check(boolean ok, String message) {
+                  if (!ok) throw new AssertionError(message);
+              }
+          
+              private void selected(int... indexes) {
+                  List<MMLNoteEvent> notes = melody.getMMLNoteEventList();
+                  for (int i = 0; i < notes.size(); i++) {
+                      check(editor.isSelectedNote(notes.get(i)) == (Arrays.binarySearch(indexes, i) >= 0), "Selection at note " + i);
+                  }
+                  for (var note : harmony.getMMLNoteEventList()) check(!editor.isSelectedNote(note), "Other part selected");
+              }
+          
+              private void run() throws Exception {
+                  var popupField = MMLEditor.class.getDeclaredField("popupMenu");
+                  popupField.setAccessible(true);
+                  var popup = (JPopupMenu) popupField.get(editor);
+                  check(Arrays.stream(popup.getComponents()).anyMatch(c -> c instanceof JMenuItem m
+                          && ActionDispatcher.SELECT_ALL_SAME_VOLUME.equals(m.getActionCommand())
+                          && Arrays.asList(m.getActionListeners()).contains(ActionDispatcher.getInstance())), "Missing menu action");
+          
+                  var notes = melody.getMMLNoteEventList();
+                  notes.get(0).setTieToNext(true);
+                  String before = melody.getInternalMMLString();
+                  editor.selectAll();
+                  rightClick(point(notes.get(1))); // V0 receiver in an existing mixed selection; first selected note is V15.
+                  editor.selectAllSameVolume();
+                  selected(1, 3);
+                  rightClick(point(notes.get(2))); // Same pitch as note 1, different volume.
+                  editor.selectAllSameVolume();
+                  selected(0, 2);
+                  rightClick(point(notes.get(4)));
+                  editor.selectAllSameVolume();
+                  selected(4);
+          
+                  Point blank = point(notes.get(0));
+                  blank.y += 3 * roll.getNoteHeight();
+                  editor.showPopupMenu(blank);
+                  editor.selectAllSameVolume();
+                  selected(4);
+                  rightClick(point(notes.get(3)));
+                  current = harmony;
+                  editor.selectAllSameVolume(); // Popup lost its target after switching parts.
+                  selected(3);
+                  current = null;
+                  editor.selectAllSameVolume();
+                  selected(3);
+                  current = melody;
+                  check(scoreChanges == 0 && before.equals(melody.getInternalMMLString()), "Selection modified score or slur");
+          
+                  rightClick(point(notes.get(1)));
+                  editor.selectAllSameVolume();
+                  editor.notesModifyVelocity(null, true);
+                  check(notes.stream().map(MMLNoteEvent::getVelocity).toList().equals(List.of(15, 1, 15, 1, 7)),
+                          "Subsequent batch edit affected the wrong notes");
+                  check(scoreChanges == 1 && harmony.getMMLNoteEventList().get(0).getVelocity() == 0, "Edit escaped active part");
+                  System.out.println("SameVolumeSelectionRegression PASS");
+              }
+          
+              public static void main(String[] args) throws Exception {
+                  var seq = MabiDLS.class.getDeclaredField("sequencer");
+                  seq.setAccessible(true);
+                  seq.set(MabiDLS.getInstance(), Proxy.newProxyInstance(Sequencer.class.getClassLoader(), new Class<?>[]{Sequencer.class},
+                          (proxy, method, values) -> {
+                              if (method.getReturnType() == boolean.class) return false;
+                              throw new AssertionError(method);
+                          }));
+                  SwingUtilities.invokeAndWait(() -> {
+                      try { new SameVolumeSelectionRegression().run(); }
+                      catch (Exception ex) { throw new RuntimeException(ex); }
+                  });
+              }
+          }
+          JAVA
+          cat > qa/TopUiScaleRegression.java <<'JAVA'
+          package jp.fourthline.mabiicco.ui;
+          
+          import java.awt.Dimension;
+          import java.awt.Font;
+          import java.awt.Insets;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Objects;
+          import java.util.Properties;
+          import javax.swing.*;
+          import jp.fourthline.mabiicco.MabiIccoProperties;
+          import jp.fourthline.mabiicco.tie.EyeotccoIcon;
+          
+          public final class TopUiScaleRegression {
+          	private static void equal(Object expected, Object actual) {
+          		if (!Objects.equals(expected, actual)) throw new AssertionError(expected + " != " + actual);
+          	}
+          
+          	public static void main(String[] args) throws Exception {
+          		Path home = Files.createTempDirectory("eyeotcco-top-ui-");
+          		System.setProperty("user.home", home.toString());
+          		try {
+          			SwingUtilities.invokeAndWait(TopUiScaleRegression::check);
+          			Properties saved = new Properties();
+          			try (var input = Files.newInputStream(home.resolve(".mabiicco.config"))) { saved.load(input); }
+          			equal("P125", saved.getProperty("ui.top_ui_size"));
+          		} finally {
+          			Files.deleteIfExists(home.resolve(".mabiicco.config"));
+          			Files.deleteIfExists(home);
+          		}
+          		System.out.println("Top UI size regression passed.");
+          	}
+          
+          	private static void check() {
+          		var prefs = MabiIccoProperties.getInstance();
+          		equal(TopUiScale.P100, prefs.topUiScale.get());
+          		var originalNoteHeight = prefs.pianoRollNoteHeight.get();
+          		JMenuBar bar = new JMenuBar();
+          		JMenu heading = bar.add(new JMenu("Edit"));
+          		var submenu = heading.add("Undo");
+          		var nested = new JMenu("Layout");
+          		heading.add(nested);
+          		var origFont = heading.getFont().getSize2D();
+          		var originalPopupFont = submenu.getFont();
+          		TopUiScale.watchMenus(bar, prefs.topUiScale);
+          		var row = new MainFrame.WrapRow();
+          		var first = new JToolBar();
+          		var second = new JToolBar();
+          		first.setFloatable(false);
+          		second.setFloatable(false);
+          		row.add(first);
+          		row.add(second);
+          		JToggleButton button = new JToggleButton(new EyeotccoIcon("select"), true);
+          		button.setPreferredSize(new Dimension(32, 32));
+          		button.setMinimumSize(new Dimension(32, 32));
+          		button.setMargin(new Insets(5, 6, 5, 6));
+          		button.setFocusable(false);
+          		first.add(button);
+          		var combo = new JComboBox<>(new String[]{"one", "two"});
+          		combo.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+          		combo.setSelectedIndex(1);
+          		combo.setPreferredSize(new Dimension(100, 30));
+          		second.add(combo);
+          		for (var scale : new TopUiScale[] {TopUiScale.P150, TopUiScale.P75, TopUiScale.P125, TopUiScale.P100, TopUiScale.P150}) {
+          			prefs.topUiScale.set(scale);
+          			scale.apply(bar, row);
+          			heading.setSelected(true);
+          			equal(scale.px(32), button.getPreferredSize().width);
+          			equal(scale.px(32), button.getMinimumSize().height);
+          			equal(scale.px(18), button.getIcon().getIconWidth());
+          			equal(scale.px(6), button.getMargin().left);
+          			equal(scale.px(100), combo.getPreferredSize().width);
+          			equal(scale.px(12), combo.getFont().getSize());
+          			equal(origFont * scale.px(100) / 100f, heading.getFont().getSize2D());
+          			equal(originalPopupFont.getSize2D() * scale.px(100) / 100f, submenu.getFont().getSize2D());
+          			heading.setSelected(false);
+          			equal(true, button.isSelected());
+          			equal(false, button.isFocusable());
+          			equal(1, combo.getSelectedIndex());
+          		}
+          		row.setSize(600, 200);
+          		int wide = row.getPreferredSize().height;
+          		int width = Math.max(first.getPreferredSize().width, second.getPreferredSize().width) + 2*TopUiScale.P150.px(9);
+          		row.setSize(width, 200);
+          		if (row.getPreferredSize().height <= wide) throw new AssertionError("Groups failed to wrap");
+          		row.setSize(width, row.getPreferredSize().height);
+          		row.doLayout();
+          		if (second.getY() < first.getY()+first.getHeight() || second.getY()+second.getHeight() > row.getHeight())
+          			throw new AssertionError("Wrapped control clipped");
+          		prefs.topUiScale.set(TopUiScale.P125);
+          		var late = bar.add(new JMenu("Mobile"));
+          		equal(origFont * 1.25f, late.getFont().getSize2D());
+          		nested.setSelected(true);
+          		var fresh = nested.add("Generated on opening");
+          		equal(originalPopupFont.getSize2D() * 1.25f, fresh.getFont().getSize2D());
+          		nested.setSelected(false);
+          		equal(originalNoteHeight, prefs.pianoRollNoteHeight.get());
+          	}
+          }
+          JAVA
+          c="verify/Eyeotcco-1.5.4-macOS/Eyeotcco.app/Contents"
+          r="$c/Resources"; app="$r/app"
+          cp="$app/Eyeotcco.jar:$app/MabiIcco.jar:$app/lib/commons-compress/*:$app/lib/flatlaf/*"
+          mkdir qa/classes qa/home
+          "$JAVA_HOME/bin/javac" --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -encoding UTF-8 -cp "$cp" -d qa/classes qa/MacRuntimeSmoke.java qa/SameVolumeSelectionRegression.java qa/TopUiScaleRegression.java
+          "$c/runtime/bin/java" -version
+          for main in MacRuntimeSmoke SameVolumeSelectionRegression jp.fourthline.mabiicco.ui.TopUiScaleRegression; do
+            "$c/runtime/bin/java" "@$r/java-options" -Duser.home="$PWD/qa/home" -Djava.awt.headless=true -cp "qa/classes:$cp" "$main"
+          done
+          shasum -a 256 packages/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-macos-154-${{ matrix.arch }}
+          path: packages/*.zip
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
