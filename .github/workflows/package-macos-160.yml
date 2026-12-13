@@ -1,0 +1,175 @@
+name: Package and verify Eyeotcco 1.6.0 for macOS
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  generic:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      sha: ${{ steps.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Verify the caller's source and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(tr -d '\r\n' < VERSION)" = 1.6.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and test the portable Java 17 package
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y msitools
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.5.5/Eyeotcco-1.5.5-x64.msi" -o "$RUNNER_TEMP/base.msi"
+          echo "a05aee894972cfa9ee34f8ec5fa2508137700c70225b13220ada22c7b7821e68  $RUNNER_TEMP/base.msi" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/base"
+          msiextract -C "$RUNNER_TEMP/base" "$RUNNER_TEMP/base.msi" > /dev/null
+          base=$(find "$RUNNER_TEMP/base" -type f -path '*/app/MabiIcco.jar')
+          test -f "$base"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar -o "$RUNNER_TEMP/ecj.jar"
+          # build_macos verifies both the base files and the compiler before use.
+          python3 -B packaging/build_macos.py --base "${base%/app/MabiIcco.jar}" --compiler "$RUNNER_TEMP/ecj.jar" --output dist
+          zip=dist/Eyeotcco-1.6.0-macOS.zip
+          unzip -tq "$zip"
+          unzip -q "$zip" -d "$RUNNER_TEMP/mac"
+          c="$RUNNER_TEMP/mac/Eyeotcco-1.6.0-macOS/Eyeotcco.app/Contents"
+          test -x "$c/MacOS/Eyeotcco"
+          /bin/sh -n "$c/MacOS/Eyeotcco"
+          unzip -p "$c/Resources/app/Eyeotcco.jar" eyeotcco/RELEASE.md | cmp - RELEASE.md
+          echo "sha=$(sha256sum "$zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          sha256sum "$zip" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Eyeotcco-1.6.0-macOS
+          path: dist/Eyeotcco-1.6.0-macOS.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  native:
+    needs: generic
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            prior_sha: 8707f05ea7a36d64113f777bf7cb3850e46d0a80b8d511df64b949fa33665322
+          - runner: macos-15-intel
+            arch: x86_64
+            prior_sha: 62fc718a73c8c92f447e278ec91afe981e143939a39776582e40bede88f58626
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      ARCH: ${{ matrix.arch }}
+      PRIOR_SHA: ${{ matrix.prior_sha }}
+      GENERIC_SHA: ${{ needs.generic.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Eyeotcco-1.6.0-macOS
+          path: generic
+      - name: Validate the prior public runtime and this run's editor
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.5.5/Eyeotcco-1.5.5-macOS-$ARCH.zip" -o old.zip
+          mv generic/Eyeotcco-1.6.0-macOS.zip generic.zip
+          printf '%s  generic.zip\n%s  old.zip\n' "$GENERIC_SHA" "$PRIOR_SHA" | shasum -a 256 -c -
+      - name: Reuse the native launcher and runtime and verify the packaged app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir old new verify mac-tests packages
+          ditto -x -k old.zip old
+          ditto -x -k generic.zip new
+          prior="old/Eyeotcco-1.5.5-macOS/Eyeotcco.app"
+          app="new/Eyeotcco-1.6.0-macOS/Eyeotcco.app"
+          oldc="$prior/Contents"; c="$app/Contents"
+          test "$(plutil -extract CFBundleVersion raw "$oldc/Info.plist")" = 1.5.5
+          test "$(plutil -extract CFBundleVersion raw "$c/Info.plist")" = 1.6.0
+          test "$(plutil -extract CFBundleShortVersionString raw "$c/Info.plist")" = 1.6.0
+          test "$(plutil -extract CFBundleIdentifier raw "$c/Info.plist")" = io.github.jasper1515a.eyeotcco
+          codesign --verify --deep --strict "$prior"
+          unzip -p "$c/Resources/app/Eyeotcco.jar" eyeotcco/RELEASE.md | cmp - RELEASE.md
+          cmp "$oldc/Resources/updater/update-public.der" "$c/Resources/updater/update-public.der"
+          mv "$c/MacOS/Eyeotcco" "$c/Resources/Eyeotcco-launch.sh"
+          /bin/sh -n "$c/Resources/Eyeotcco-launch.sh"
+          ditto "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
+          ditto "$oldc/runtime" "$c/runtime"
+          # The copied launcher's old signature still binds the 1.5.5 Info.plist.
+          # Authenticate it against the already verified old app before signing the new bundle.
+          cmp "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
+          lipo "$c/MacOS/Eyeotcco" -verify_arch "$ARCH"
+          for f in "$c/runtime/bin/java" "$c/runtime/lib/server/libjvm.dylib"; do
+            lipo "$f" -verify_arch "$ARCH"
+            codesign --verify --strict "$f"
+          done
+          test ! -e "$c/Resources/soundpack"
+          codesign --force --sign - --timestamp=none "$app"
+          codesign --verify --deep --strict "$app"
+          codesign --verify --strict "$c/MacOS/Eyeotcco"
+          archive="packages/Eyeotcco-1.6.0-macOS-$ARCH.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$(dirname "$app")" raw.zip
+          # Normalize to the ordinary ZIP layout accepted by the installed updater.
+          python3 - "$archive" <<'PY'
+          import shutil, sys, zipfile
+          with zipfile.ZipFile("raw.zip") as src, zipfile.ZipFile(sys.argv[1], "w") as dst:
+              for item in sorted(src.infolist(), key=lambda i:i.filename):
+                  node = zipfile.ZipInfo(item.filename, (2026, 12, 13, 0, 0, 0))
+                  node.create_system, node.external_attr = 3, item.external_attr
+                  node.compress_type = zipfile.ZIP_STORED if item.is_dir() else zipfile.ZIP_DEFLATED
+                  with src.open(item) as inp, dst.open(node, "w") as out:
+                      shutil.copyfileobj(inp, out, 1 << 20)
+          PY
+          cat > mac-tests/ArchiveProbe.java <<'JAVA'
+          import java.nio.file.Path;
+          class ArchiveProbe {
+              public static void main(String[] args) throws Exception {
+                  System.out.println(MacUpdateArchive.validate(Path.of(args[0])));
+              }
+          }
+          JAVA
+          "$JAVA_HOME/bin/javac" --release 17 -cp "$oldc/Resources/updater" -d mac-tests mac-tests/ArchiveProbe.java
+          "$oldc/runtime/bin/java" -cp "mac-tests:$oldc/Resources/updater" ArchiveProbe "$archive"
+          ditto -x -k "$archive" verify
+          actual="verify/Eyeotcco-1.6.0-macOS/Eyeotcco.app"
+          codesign --verify --deep --strict "$actual"
+          diff -qr "$oldc/runtime" "$actual/Contents/runtime"
+          cmp "$c/Resources/app/Eyeotcco.jar" "$actual/Contents/Resources/app/Eyeotcco.jar"
+          resource="$actual/Contents/Resources"
+          app="$resource/app"
+          cp="$app/Eyeotcco.jar:$app/MabiIcco.jar:$app/lib/flatlaf/*:$app/lib/commons-compress/*"
+          "$JAVA_HOME/bin/javac" -encoding UTF-8 --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -cp "$cp" -d mac-tests tests/MacRuntimeSmoke.java tests/ChordPickerRegression.java
+          mkdir mac-tests/home
+          for cls in MacRuntimeSmoke jp.fourthline.mabiicco.ui.editor.ChordPickerRegression; do
+            "$actual/Contents/runtime/bin/java" "@$resource/java-options" -Djava.awt.headless=true "-Duser.home=$PWD/mac-tests/home" -cp "mac-tests:$cp" "$cls"
+          done
+          shasum -a 256 "$archive" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Eyeotcco-1.6.0-macOS-${{ matrix.arch }}
+          path: packages/Eyeotcco-1.6.0-macOS-${{ matrix.arch }}.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
