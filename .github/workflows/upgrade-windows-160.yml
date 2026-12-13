@@ -1,6 +1,10 @@
 name: Verify installed Windows upgrades to public Eyeotcco 1.6.0
 on:
   workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upgrade-windows-160.yml']
 permissions:
   contents: read
 jobs:
@@ -119,9 +123,20 @@ jobs:
           $check=Start-Process -FilePath $updater -PassThru
           if (-not $check.WaitForExit(120000) -or $check.ExitCode -ne 0) { throw 'Existing updater failed to stage its worker' }
           $due=(Get-Date).AddMinutes(20)
+          $message = ''
+          $previous = ''
           do {
             Start-Sleep 2
-            $message = ([string](Get-Content $last -Raw -ErrorAction SilentlyContinue)).Trim()
+            # The updater creates its final status file only after installation or failure.
+            $progress = Get-Content -LiteralPath (Join-Path $statusDir 'progress.txt') -Raw -ErrorAction SilentlyContinue
+            if ($progress -and $progress -ne $previous) {
+              Write-Output $progress
+              $previous = $progress
+            }
+            if (Test-Path -LiteralPath $last -PathType Leaf) {
+              $result = Get-Content -LiteralPath $last -Raw -ErrorAction SilentlyContinue
+              if ($result) { $message = $result.Trim() }
+            }
           } until ($message -or (Get-Date) -gt $due)
           if ($message -ne "Updated $target") {
             foreach($f in 'progress.txt','last-status.txt','last-install.log'){ $p=Join-Path $statusDir $f; if(Test-Path $p){Get-Content $p -Tail 30} }
