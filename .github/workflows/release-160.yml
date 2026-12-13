@@ -1,0 +1,73 @@
+name: Publish Eyeotcco 1.6 Beta
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-160.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eyeotcco-release-160
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/package-windows-160.yml
+  mac:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/package-macos-160.yml
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: Eyeotcco-1.6.0-*
+          path: packages
+          merge-multiple: true
+      - name: Upload the verified packages and preserve the signed channel during signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSI_SHA: ${{ needs.windows.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(tr -d '\r\n' < VERSION)" = 1.6.0
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "$api/releases/latest" --jq .tag_name)" = v1.5.5
+          test "$(gh api "$api/git/matching-refs/tags/v1.6.0" --jq '[.[]|select(.ref=="refs/tags/v1.6.0")]|length')" = 0
+          test "$(gh api --paginate "$api/releases?per_page=100" --jq '.[] | select(.tag_name=="v1.6.0") | .id')" = ""
+          echo "$MSI_SHA  packages/Eyeotcco-1.6.0-x64.msi" | sha256sum --check -
+          assets=(packages/Eyeotcco-1.6.0-{x64.msi,macOS.zip,macOS-arm64.zip,macOS-x86_64.zip})
+          for a in "${assets[@]}"; do
+            test -s "$a"
+            test "$(stat -c %s "$a")" -le 536870912
+            if [[ "$a" == *.zip ]]; then unzip -tq "$a"; fi
+          done
+          sha256sum "${assets[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release create v1.6.0 "${assets[@]}" --draft --prerelease --target "$GITHUB_SHA" \
+            --title '이엇꼬 1.6 베타 (1.6.0)' --notes-file RELEASE.md
+          gh api "$api/releases?per_page=100" --jq '.[]|select(.tag_name=="v1.6.0" and .draft and .prerelease)' > "$RUNNER_TEMP/draft.json"
+          python3 - "$RUNNER_TEMP/draft.json" <<'PY'
+          import json, pathlib, hashlib, sys
+          d = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert d["body"].replace("\r","").strip() == pathlib.Path("RELEASE.md").read_text().strip()
+          assert len(d["assets"]) == 4
+          for item in d["assets"]:
+              f = pathlib.Path("packages") / item["name"]
+              assert f.is_file() and item["size"] == f.stat().st_size and item["state"] == "uploaded"
+              with f.open("rb") as s:
+                  assert item["digest"] == "sha256:" + hashlib.file_digest(s, "sha256").hexdigest()
+          PY
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release edit v1.6.0 --draft=false --prerelease --latest=false
+          gh api "$api/releases/tags/v1.6.0" | jq -e '.prerelease and (.draft|not) and (.assets|length==4)'
+          test "$(gh api "$api/commits/v1.6.0" --jq .sha)" = "$GITHUB_SHA"
