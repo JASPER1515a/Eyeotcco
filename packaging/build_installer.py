@@ -111,6 +111,8 @@ def author_features(add, files):
 
 
 def read_release(src):
+    # Windows TEMP can use an 8.3 alias. Compare canonical paths on both sides.
+    src = src.resolve(strict=True)
     manifest = src / "파일검증.json"
     data = json.loads(manifest.read_text("utf-8-sig"))
     if data["product"] != "Eyeotcco" or data["version"] != "Beta-" + PRODUCT_VERSION:

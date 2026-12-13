@@ -2,7 +2,7 @@ name: Publish Eyeotcco 1.6 Beta
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/release-160.yml']
+    paths: ['.github/workflows/release-160.yml', '.github/workflows/package-windows-160.yml', '.github/workflows/package-macos-160.yml']
   workflow_dispatch:
 permissions:
   contents: read
