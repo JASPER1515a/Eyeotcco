@@ -113,6 +113,14 @@ public final class PianoRollView extends JPanel {
 
 	// 選択用の枠
 	private Rectangle selectingRect;
+	private MMLEventList rangePart;
+	private int rangeStart, rangeEnd;
+
+	public void setSelectionRange(MMLEventList part, int start, int end) {
+		rangePart = part;
+		rangeStart = start;
+		rangeEnd = end;
+	}
 
 	// draw valid range
 	private InstClass relativeInst;
@@ -404,6 +412,15 @@ public final class PianoRollView extends JPanel {
 		paintPitchRangeBorder(g2);
 		paintTieBoundaries(g2);
 
+		if (rangePart != null && rangePart == mmlManager.getActiveMMLPart()) {
+			int left = convertTicktoX(rangeStart);
+			int right = convertTicktoX(rangeEnd);
+			g2.setColor(new Color(67, 127, 174, 25));
+			g2.fillRect(left, 0, Math.max(1, right - left), height);
+			g2.setColor(ColorSet.isGray() ? new Color(0x405E73) : new Color(0x5283AB));
+			g2.drawLine(left, 0, left, height);
+			g2.drawLine(right, 0, right, height);
+		}
 		paintOtherTrack(g2);
 		paintActiveTrack(g2);
 		paintSelectedNote(g2);
@@ -475,12 +492,14 @@ public final class PianoRollView extends JPanel {
 		g.setStroke(dotted ? new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] {2f, 5f}, 0f) : TIE_BOUNDARY_STROKE);
 		g.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), 160));
 		g.drawLine(left, y, right, y);
+		// The optional local-sample overlay has its own setting in the Slurs menu.
+		if (!dotted && properties.hideTimbreBoundaryLabels.get()) return;
 		FontMetrics font = g.getFontMetrics();
 		label = BasicGraphicsUtils.getClippedString(this, font, label, Math.max(0, right - left - 18));
 		int w = font.stringWidth(label);
 		int x = Math.max(left + 8, right - w - 10);
 		int baseline = y - 3;
-		g.setColor(new Color(255, 250, 242, 235));
+		g.setColor(ColorSet.isGray() ? new Color(214, 211, 201, 235) : new Color(255, 250, 242, 235));
 		g.fillRoundRect(x - 3, baseline - font.getAscent(), w + 6, font.getHeight(), 4, 4);
 		g.setColor(color);
 		g.drawString(label, x, baseline);
@@ -548,7 +567,7 @@ public final class PianoRollView extends JPanel {
 						.orElse(warning ? "&△" : "&");
 				int x = (x1 + x2 - g.getFontMetrics().stringWidth(label)) / 2;
 				int y = (y1 + y2) / 2 + 15;
-				g.setColor(new Color(255, 255, 255, 235));
+				g.setColor(ColorSet.isGray() ? new Color(207, 213, 217, 235) : new Color(255, 255, 255, 235));
 				g.fillRoundRect(x - 2, y - 12, g.getFontMetrics().stringWidth(label) + 4, 15, 4, 4);
 				g.setColor(color);
 				g.drawString(label, x, y);
@@ -901,7 +920,7 @@ public final class PianoRollView extends JPanel {
 			g.drawString(lenText, x2-1, y-1);
 			g.drawString(offsetText, x1+1, y-12+1);
 			g.drawString(lenText, x2+1, y+1);
-			g.setColor(Color.BLUE);
+			g.setColor(ColorSet.isGray() ? new Color(0x2B506E) : Color.BLUE);
 			g.drawString(offsetText, x1, y-12);
 			g.drawString(lenText, x2, y);
 		}
@@ -910,13 +929,17 @@ public final class PianoRollView extends JPanel {
 	private void paintSelectedNote(Graphics2D g) {
 		// 選択中ノートの表示
 		if (selectNoteList != null) {
-			paintMMLPart(g, selectNoteList, Color.YELLOW, Color.YELLOW, false);
+			if (ColorSet.isGray()) {
+				paintMMLPart(g, selectNoteList, new Color(0x795621), new Color(0xE7BD71), false);
+			} else {
+				paintMMLPart(g, selectNoteList, Color.YELLOW, Color.YELLOW, false);
+			}
 		}
 	}
 
 	private void paintSelectingArea(Graphics2D g) {
 		if (selectingRect != null) {
-			g.setColor(Color.BLUE);
+			g.setColor(ColorSet.isGray() ? new Color(0x2B506E) : Color.BLUE);
 			g.draw(selectingRect);
 		}
 	}

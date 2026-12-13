@@ -60,6 +60,17 @@ public final class SameVolumeSelectionRegression {
         for (var note : harmony.getMMLNoteEventList()) check(!editor.isSelectedNote(note), "Other part selected");
     }
 
+    private void altDrag(int startTick, int endTick) {
+        int y = point(melody.getMMLNoteEventList().get(1)).y;
+        int mods = InputEvent.ALT_DOWN_MASK | InputEvent.BUTTON3_DOWN_MASK;
+        editor.mousePressed(new MouseEvent(roll, MouseEvent.MOUSE_PRESSED, 1, mods,
+                roll.convertTicktoX(startTick), y, 1, false, MouseEvent.BUTTON3));
+        editor.mouseDragged(new MouseEvent(roll, MouseEvent.MOUSE_DRAGGED, 2, mods,
+                roll.convertTicktoX(endTick), y, 0, false, MouseEvent.NOBUTTON));
+        editor.mouseReleased(new MouseEvent(roll, MouseEvent.MOUSE_RELEASED, 3, 0,
+                roll.convertTicktoX(endTick), y, 1, false, MouseEvent.BUTTON3));
+    }
+
     private void run() throws Exception {
         var popupField = MMLEditor.class.getDeclaredField("popupMenu");
         popupField.setAccessible(true);
@@ -71,6 +82,33 @@ public final class SameVolumeSelectionRegression {
         var notes = melody.getMMLNoteEventList();
         notes.get(0).setTieToNext(true);
         String before = melody.getInternalMMLString();
+        altDrag(288, 384);
+        selected();
+        check(new MMLEditor.TickRange(288, 384).equals(editor.timeSelection()), "Rest disappeared");
+        editor.reset();
+        check(editor.timeSelection() == null, "Reset kept loop");
+        altDrag(96, 288);
+        selected(1, 2);
+        rightClick(point(notes.get(1)));
+        editor.selectAllSameVolume();
+        selected(1);
+        check(new MMLEditor.TickRange(96, 288).equals(editor.timeSelection()), "Volume filter changed duration");
+        rightClick(point(notes.get(2)));
+        editor.selectAllSamePitch();
+        selected(1, 2);
+        altDrag(480, 192);
+        check(new MMLEditor.TickRange(192, 480).equals(editor.timeSelection()), "Reverse direction");
+        rightClick(point(notes.get(2)));
+        editor.selectAllSamePitch();
+        selected(2);
+        rightClick(point(notes.get(3)));
+        check(editor.rhythmSourceTick() == notes.get(3).getTickOffset(), "Right-click rhythm bar");
+        editor.selectAllSameVolume();
+        selected(3);
+        editor.reset();
+        rightClick(point(notes.get(1)));
+        editor.selectAllSamePitch();
+        selected(1, 2);
         editor.selectAll();
         rightClick(point(notes.get(1))); // V0 receiver in an existing mixed selection; first selected note is V15.
         editor.selectAllSameVolume();

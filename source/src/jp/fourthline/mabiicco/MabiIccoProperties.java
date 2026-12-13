@@ -53,6 +53,7 @@ public final class MabiIccoProperties {
 			? AppResource.appText("default.dls_file") : BUNDLED_DLS);
 
 	/** ウィンドウ最大化 */
+	public final Property<String> seenRelease = new StringProperty("ui.seenRelease");
 	public final Property<Boolean> windowMaximize = new BooleanProperty("window.maximize", false);
 
 	/** ウィンドウ位置 x座標 */
@@ -90,6 +91,9 @@ public final class MabiIccoProperties {
 
 	/** 音源境界 */
 	public final Property<Boolean> viewRange = new BooleanProperty("view.pianoRoll.range", true);
+
+	/** Hide only the right-hand game timbre labels, independently of the boundary profile. */
+	public final Property<Boolean> hideTimbreBoundaryLabels = new BooleanProperty("view.pianoRoll.hideTimbreBoundaryLabels", false);
 
 	/** 音源属性 */
 	public final Property<Boolean> instAttr = new BooleanProperty("view.instrument.attribute", true);
@@ -139,7 +143,7 @@ public final class MabiIccoProperties {
 	public final Property<Boolean> mmlFix64Tempo = new BooleanProperty("function.mml_fix64_tempo", false, t -> MMLScore.setMMLFix64(t.booleanValue()));
 
 	/** LAF */
-	public final EnumProperty<Laf> laf = new EnumProperty<>("ui.laf", Laf.values(), Laf.LIGHT, t -> ColorSet.update(t.isLight()));
+	public final EnumProperty<Laf> laf = new EnumProperty<>("ui.laf", Laf.values(), Laf.LIGHT, t -> ColorSet.update(t.isLight(), t == Laf.GRAY));
 
 	/** UIスケールを100%に固定する */
 	public final Property<Boolean> uiscaleDisable = new BooleanProperty("ui.scale_disable", false);
@@ -299,24 +303,25 @@ public final class MabiIccoProperties {
 		if ( (x == null) || (y == null) || (width == null) || (height == null) ) {
 			return null;
 		}
-		return new Rectangle(
-				Integer.parseInt(x),
-				Integer.parseInt(y),
-				Integer.parseInt(width),
-				Integer.parseInt(height)
-				);
+		try {
+			return new Rectangle(Integer.parseInt(x), Integer.parseInt(y), Integer.parseInt(width), Integer.parseInt(height));
+		} catch (NumberFormatException invalid) {
+			return null;
+		}
 	}
 
 	public void setWindowRect(Rectangle rect) {
-		if (!windowMaximize.get()) {
-			if ( (rect.getX() >= 0.0) && (rect.getY() >= 0.0) ) {
-				properties.setProperty(WINDOW_X, Integer.toString((int)rect.getX()));
-				properties.setProperty(WINDOW_Y, Integer.toString((int)rect.getY()));
-				properties.setProperty(WINDOW_WIDTH, Integer.toString((int)rect.getWidth()));
-				properties.setProperty(WINDOW_HEIGHT, Integer.toString((int)rect.getHeight()));
-				properties.save();
-			}
+		if (!windowMaximize.get()) saveWindowState(rect, false);
+	}
+
+	public void saveWindowState(Rectangle rect, boolean maximized) {
+		if (rect != null && rect.width > 0 && rect.height > 0) {
+			properties.setProperty(WINDOW_X, Integer.toString(rect.x));
+			properties.setProperty(WINDOW_Y, Integer.toString(rect.y));
+			properties.setProperty(WINDOW_WIDTH, Integer.toString(rect.width));
+			properties.setProperty(WINDOW_HEIGHT, Integer.toString(rect.height));
 		}
+		windowMaximize.set(maximized);
 	}
 
 	private final LinkedList<File> fileHistory = new LinkedList<>();

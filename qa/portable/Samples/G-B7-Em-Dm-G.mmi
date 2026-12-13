@@ -1,0 +1,18 @@
+[mml-score]
+version=1
+title=G - B7 - Em - Dm - G
+author=
+time=4/4
+tempo=0T100
+mml-track=MML@t100v9l8gb>d<gb>d<gbb>d+f+ac-d+f+a<egbegbegdfadfadfgb>d<gb>d<gb,,;
+name=01  Arpeggio - Up
+program=0
+songProgram=-1
+panpot=64
+visible=true
+mml-track=MML@t100v7l2<<gv6gv7bv6bv7ev6ev7dv6dv7gv6g,,;
+name=02  Bass - Roots
+program=0
+songProgram=-1
+panpot=64
+visible=true

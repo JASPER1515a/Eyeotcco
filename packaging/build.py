@@ -44,6 +44,7 @@ def compile_editor(args, stage, work):
     shutil.copytree(ROOT / "eyeotcco/resources", classes, dirs_exist_ok=True)
     # ResourceLoader finds translations under /resources in the first classpath JAR.
     shutil.copytree(source / "properties", classes / "resources", dirs_exist_ok=True)
+    shutil.copyfile(ROOT / "RELEASE.md", classes / "eyeotcco/RELEASE.md")
     manifest = classes / "META-INF/MANIFEST.MF"
     manifest.parent.mkdir(exist_ok=True)
     manifest.write_bytes(("Manifest-Version: 1.0\r\nMain-Class: jp.fourthline.mabiicco.tie.TieLauncher\r\n"
@@ -64,6 +65,21 @@ def compile_editor(args, stage, work):
         "TieMultiSelectRegression.java": "TieMultiSelectRegression",
         "MobileFluteGainRegression.java": "MobileFluteGainRegression",
         "SoundpackSelectionRegression.java": "SoundpackSelectionRegression",
+        "ChordSymbolRegression.java": "jp.fourthline.mabiicco.ui.editor.ChordSymbolRegression",
+        "ChordPickerRegression.java": "jp.fourthline.mabiicco.ui.editor.ChordPickerRegression",
+        "ChordPatternRegression.java": "jp.fourthline.mabiicco.ui.editor.ChordPatternRegression",
+        "RhythmGridRegression.java": "jp.fourthline.mabiicco.ui.editor.RhythmGridRegression",
+        "RhythmStoreRegression.java": "jp.fourthline.mabiicco.ui.editor.RhythmStoreRegression",
+        "CustomRhythmRegression.java": "jp.fourthline.mabiicco.ui.editor.CustomRhythmRegression",
+        "ChordCountRegression.java": "jp.fourthline.mabiicco.ui.editor.ChordCountRegression",
+        "BassLineRegression.java": "jp.fourthline.mabiicco.ui.editor.BassLineRegression",
+        "RhythmFormRegression.java": "jp.fourthline.mabiicco.ui.editor.RhythmFormRegression",
+        "SwingTimingRegression.java": "jp.fourthline.mabiicco.ui.editor.SwingTimingRegression",
+        "RangePlaybackRegression.java": "RangePlaybackRegression",
+        "TimbreBoundaryLabelRegression.java": "jp.fourthline.mabiicco.ui.TimbreBoundaryLabelRegression",
+        "SwingGridRegression.java": "jp.fourthline.mabiicco.ui.editor.SwingGridRegression",
+        "MusicXmlRegression.java": "jp.fourthline.mabiicco.ui.MusicXmlRegression",
+        "UpdateRegression.java": "jp.fourthline.mabiicco.ui.UpdateRegression",
         "LanguageRegression.java": "jp.fourthline.mabiicco.ui.LanguageRegression",
     }
     subprocess.run([*compiler, "-cp", test_cp, "-d", str(tests),
@@ -77,8 +93,8 @@ def compile_editor(args, stage, work):
 
 
 def build(args):
-    import build_installer as installer
-
+    if not args.msi and args.signing_key:
+        raise ValueError("Use a signing key only for an approved MSI build.")
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="eyeotcco-") as temp:
         work = Path(temp)
@@ -90,6 +106,18 @@ def build(args):
             dest = stage / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(existing, dest)
+        # Reuse the tested, offline Windows reader. Keep its data and native libraries
+        # alongside the editor, never inside the class path or a user's settings.
+        reader = args.reader
+        for required in ("python.exe", "python312._pth", "Lib/site-packages/torch/lib/torch_cpu.dll",
+                         "Lib/site-packages/numpy/_core/tests/_natype.py",
+                         "src/copisteria/read.py", "models/small/v7_obj-recall-30m_best.pt",
+                         "models/small/v7_obj-recall_best.pt", "models/evidence-2m.pt", "models/NOTICE-2m"):
+            if not (reader / required).is_file():
+                raise ValueError("Missing recognition runtime file: " + required)
+        shutil.copytree(reader, stage / "omr", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        for module in ("recognize.py", "pdf_symbols.py", "score_check.py", "pdf_tempo.py", "swing_marks.py"):
+            shutil.copyfile(ROOT / "packaging/omr" / module, stage / "omr" / module)
         editor = compile_editor(args, stage, work)
         cfg = (ROOT / "packaging/launcher.cfg").read_text("utf-8-sig").replace("@VERSION@", VERSION)
         (stage / "app/Eyeotcco.cfg").write_text(cfg, encoding="utf-8")
@@ -97,6 +125,18 @@ def build(args):
         for doc in (ROOT / "docs").iterdir():
             if doc.is_file():
                 shutil.copyfile(doc, stage / doc.name)
+        if not args.msi:
+            # Test builds run in their own folder and must not start the installer or updater.
+            shutil.copytree(ROOT / "qa/portable", stage, dirs_exist_ok=True)
+            name = f"Eyeotcco-{VERSION}-Windows-x64-Test.zip"
+            with zipfile.ZipFile(work / name, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as archive:
+                for path in sorted(stage.rglob("*")):
+                    if path.is_file():
+                        archive.write(path, f"Eyeotcco-{VERSION}-Test/" + path.relative_to(stage).as_posix())
+            shutil.copyfile(work / name, args.output / name)
+            return
+
+        import build_installer as installer
         shutil.copyfile(ROOT / "README.md", stage / "README.md")
         config = work / "BuildVersion.cs"
         config.write_text('internal static partial class Channel { internal const string Version = "' + VERSION +
@@ -133,7 +173,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, required=True)
     parser.add_argument("--compiler", type=Path, required=True, help="Eclipse ECJ 3.42.0 JAR")
+    parser.add_argument("--reader", type=Path, default=ROOT / "omr", help="Extracted Windows omr directory")
     parser.add_argument("--java", default="java")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
+    parser.add_argument("--msi", action="store_true", help="Build the installer after approval of the portable ZIP")
     parser.add_argument("--signing-key", type=Path)
     build(parser.parse_args())

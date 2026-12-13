@@ -15,6 +15,9 @@ import javax.swing.JPanel;
 import javax.swing.JButton;
 import javax.swing.JScrollPane;
 import javax.swing.JLabel;
+import javax.swing.JTextArea;
+import javax.swing.UIManager;
+import javax.swing.BorderFactory;
 
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.ui.IMMLManager;
@@ -87,6 +90,7 @@ public final class MMLImportPanel extends JPanel {
 
 		table = new TrackListTable(trackList, true);
 		table.setInitialCheck(possibleImportTrackCount);
+		importButton.setEnabled(table.getCheckCount() > 0);
 		table.addPropertyChangeListener(evt -> {
 			importButton.setEnabled( (table.getCheckCount() > 0) && (table.getCheckCount() <= possibleImportTrackCount) );
 			updateLabel();
@@ -113,12 +117,15 @@ public final class MMLImportPanel extends JPanel {
 		var trackList = importedScore.getTrackList();
 		MMLScore targetScore = mmlManager.getMMLScore();
 		if (newImport) {
-			for (int i = 0; i < targetScore.getTrackCount(); i++) {
+			while (targetScore.getTrackCount() > 0) {
 				targetScore.removeTrack(0);
 			}
+			targetScore.getTempoEventList().clear();
+			targetScore.getTimeSignatureList().clear();
 			targetScore.setAuthor(importedScore.getAuthor());
 			targetScore.setTitle(importedScore.getTitle());
 			targetScore.setBaseTime(importedScore.getBaseTime());
+			importedScore.getTimeSignatureList().forEach(targetScore::addTimeSignature);
 		}
 		boolean[] checkList = table.getCheckList();
 		for (int i = 0; i < trackList.size(); i++) {
@@ -138,7 +145,24 @@ public final class MMLImportPanel extends JPanel {
 	 * ダイアログを表示する.
 	 */
 	public void showDialog() {
-		dialog.getContentPane().add(this);
+		showDialog(null);
+	}
+
+	public void showDialog(String report) {
+		if (report != null && !report.isBlank()) {
+			var info = new JTextArea(report);
+			info.setFont(UIManager.getFont("Label.font"));
+			info.setEditable(false);
+			info.setLineWrap(true);
+			info.setWrapStyleWord(true);
+			info.setCaretPosition(0);
+			info.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+			int rows = Math.min(7, info.getLineCount() + 1);
+			var summary = new JScrollPane(info);
+			summary.setPreferredSize(new Dimension(prefSize.width, 20 + rows * info.getFontMetrics(info.getFont()).getHeight()));
+			dialog.getContentPane().add(summary, BorderLayout.NORTH);
+		}
+		dialog.getContentPane().add(this, BorderLayout.CENTER);
 		dialog.pack();
 		dialog.setResizable(false);
 		dialog.setLocationRelativeTo(parentFrame);

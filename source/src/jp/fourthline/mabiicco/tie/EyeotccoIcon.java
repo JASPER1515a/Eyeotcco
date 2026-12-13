@@ -46,6 +46,9 @@ public final class EyeotccoIcon implements Icon {
             case "set_start_position": g.drawLine(3,3,3,15); path(g,true,14,3,5,9,14,15); break;
             case "prev_time": path(g,false,12,3,6,9,12,15); break;
             case "next_time": path(g,false,6,3,12,9,6,15); break;
+            case "range_loop":
+                g.drawLine(2,3,2,15); g.drawLine(16,3,16,15);
+                path(g,false,5,6,13,6,10,3); path(g,false,13,12,5,12,8,15); break;
             case "toggle_loop":
                 path(g,false,14,5,5,5,2,8,2,12,5,14,14,14,16,11); path(g,false,11,2,14,5,11,8); break;
             case "view_scale_up": case "view_scale_down":

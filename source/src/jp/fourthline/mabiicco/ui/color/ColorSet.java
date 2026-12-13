@@ -25,13 +25,40 @@ public final class ColorSet implements Supplier<Color> {
 	}
 
 	private static boolean lightMode = true;
+	private static boolean grayMode;
+
+	public static boolean isGray() { return grayMode; }
+
+	/** Keep hues recognizable, compress extremes and preserve transparency. */
+	public static Color muted(Color color) {
+		int r = color.getRed(), g = color.getGreen(), b = color.getBlue();
+		int luma = (r * 3 + g * 6 + b) / 10;
+		int neutral = 20 + luma * 35 / 100;
+		return new Color(neutral + r * 41 / 100, neutral + g * 41 / 100 + 2,
+				neutral + b * 41 / 100 + 4, color.getAlpha());
+	}
+
+	public static void muteImage(java.awt.image.BufferedImage image) {
+		for (int row = 0; row < image.getHeight(); row++) {
+			for (int col = 0; col < image.getWidth(); col++) {
+				var pixel = new Color(image.getRGB(col, row), true);
+				image.setRGB(col, row, muted(pixel).getRGB());
+			}
+		}
+	}
+
 	public static void update(boolean lightMode) {
+		update(lightMode, false);
+	}
+
+	public static void update(boolean lightMode, boolean gray) {
+		grayMode = gray;
 		ColorSet.lightMode = lightMode;
 		list.forEach(t -> t.changeCurrentColor(lightMode));
 	}
 
 	private void changeCurrentColor(boolean lightMode) {
-		currentColor = lightMode ? lightColor : darkColor;
+		currentColor = grayMode ? muted(lightColor) : lightMode ? lightColor : darkColor;
 	}
 
 	private final Color lightColor;

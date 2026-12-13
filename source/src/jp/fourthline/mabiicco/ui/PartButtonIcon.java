@@ -22,9 +22,15 @@ public final class PartButtonIcon {
 		var cm = ColorManager.defaultColor();
 		for (int i = 0; i < pattern; i++) {
 			for (int j = 0; j < indexSize; j++) {
-				instance[i][j] = new CircleIcon(WIDTH, 
-						cm.getPartFillColor(j, i),
-						cm.getActiveFillColor(j));
+				final int track = j, part = i;
+				instance[i][j] = new Icon() {
+					@Override public int getIconHeight() { return WIDTH; }
+					@Override public int getIconWidth() { return WIDTH; }
+					@Override public void paintIcon(java.awt.Component c, java.awt.Graphics g, int x, int y) {
+						new CircleIcon(WIDTH, cm.getPartFillColor(track, part),
+								cm.getActiveFillColor(track)).paintIcon(c, g, x, y);
+					}
+				};
 			}
 		}
 		defaultIcon = new CircleIcon(WIDTH, cm.getUnusedFillColor(), null);

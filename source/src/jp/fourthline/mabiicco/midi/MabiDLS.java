@@ -100,9 +100,14 @@ public final class MabiDLS {
 			if (type == MMLTempoEvent.META) {
 				// テンポイベントを処理します.
 				byte[] metaData = meta.getData();
-				sequencer.setTempoInMPQ(ByteBuffer.wrap(metaData).getInt());
+				// Standard three-byte tempo events are applied synchronously by
+				// the sequencer. Only the legacy four-byte payload needs decoding.
+				if (metaData.length == 4 && !isRangeLoopActive()) {
+					sequencer.setTempoInMPQ(ByteBuffer.wrap(metaData).getInt());
+				}
 			} else if (type == 0x2f) {
 				// トラック終端, wav出力の場合はループしない.
+				if (isRangeLoopActive()) return;
 				if (loop && !wavout.isRec()) {
 					sequenceStart();
 				} else {
@@ -122,6 +127,7 @@ public final class MabiDLS {
 	private long startTick;
 	private int startTempo;
 	private MMLScore previewScore;
+	private volatile RangePlayback rangeLoop;
 
 	public void setLoop(boolean b) {
 		this.loop = b;
@@ -137,27 +143,54 @@ public final class MabiDLS {
 	 * @param startTick
 	 */
 	public void createSequenceAndStart(MMLScore mmlScore, long startTick) {
-		createSequenceAndStandby(mmlScore, startTick);
-		sequenceStart();
+		createSequenceAndStart(mmlScore, startTick, -1, -1);
 	}
 
-	/**
-	 * MMLScoreからMIDIシーケンスに変換して, 再生を準備をする.
-	 * @param mmlScore
-	 * @param startTick
-	 */
-	private void createSequenceAndStandby(MMLScore mmlScore, long startTick) {
+	/** Loop an absolute, half-open selection. A cursor outside it starts at the left edge. */
+	public synchronized void createSequenceAndStart(MMLScore score, long startTick, long loopStart, long loopEnd) {
+		RangePlayback range = null;
+		if (loopStart >= 0 && loopStart < score.getTotalTickLength() && loopEnd > loopStart) {
+			range = new RangePlayback(loopStart, loopEnd, startTick);
+			startTick = range.cursor;
+		}
+		if (createSequenceAndStandby(score, startTick, range)) sequenceStart();
+	}
+
+	public boolean isRangeLoopActive() {
+		return rangeLoop != null;
+	}
+
+	/** A pause keeps the range armed. Explicit cancellation restores normal playback defaults. */
+	public synchronized void clearRangeLoop() {
+		if (rangeLoop == null) return;
+		if (sequencer.isRunning()) sequencer.stop();
+		sequencer.setLoopCount(0);
+		sequencer.setLoopStartPoint(0);
+		sequencer.setLoopEndPoint(-1);
+		rangeLoop = null;
+	}
+
+	private boolean createSequenceAndStandby(MMLScore score, long startTick, RangePlayback range) {
+		clearRangeLoop();
+		if (range != null && sequencer.isRunning()) sequencer.stop();
 		try {
-			MabiDLS.getInstance().loadRequiredInstruments(mmlScore);
-			Sequencer sequencer = MabiDLS.getInstance().getSequencer();
-			Sequence sequence = createSequenceOnSepChannel(mmlScore, startTick);
+			loadRequiredInstruments(score);
+			Sequence sequence = createSequenceOnSepChannel(score, startTick, range);
 			sequencer.setSequence(sequence);
-			this.previewScore = mmlScore;
+			if (range != null) {
+				sequencer.setLoopStartPoint(range.start);
+				sequencer.setLoopEndPoint(-1);  // include the final releases, then wrap at end-of-track
+				sequencer.setLoopCount(Sequencer.LOOP_CONTINUOUSLY);
+				rangeLoop = range;
+			}
+			this.previewScore = score;
 			this.startTick = startTick;
-			this.startTempo = mmlScore.getTempoOnTick(startTick);
-			updateMidiControl(mmlScore);
+			this.startTempo = score.getTempoOnTick(startTick);
+			updateMidiControl(score);
+			return true;
 		} catch (InvalidMidiDataException e) {
 			e.printStackTrace();
+			return false;
 		}
 	}
 
@@ -166,7 +199,7 @@ public final class MabiDLS {
 	}
 
 	public void startWavout(MMLScore mmlScore, File outFile, Runnable endNotify, int bufSizeHint) throws IOException {
-		createSequenceAndStandby(mmlScore, 0);
+		if (!createSequenceAndStandby(mmlScore, 0, null)) throw new IOException("Invalid MIDI sequence");
 		wavout.startRec(outFile, endNotify, bufSizeHint);
 		sequenceStart();
 	}
@@ -198,19 +231,25 @@ public final class MabiDLS {
 	}
 
 	/** Rebuild an in-progress tied voice when the playback cursor is moved. */
-	public void seekPreview(MMLScore score, long tick) {
+	public synchronized void seekPreview(MMLScore score, long tick) {
 		previewScore = score;
 		seekPreview(tick);
 	}
 
-	public void seekPreview(long tick) {
+	public synchronized void seekPreview(long tick) {
 		if (sequencer == null) return;
-		if (sequencer.isRunning() && previewScore != null && TiePreview.isEnabled()) {
+		RangePlayback range = rangeLoop;
+		if (sequencer.isRunning() && previewScore != null && (range != null || TiePreview.isEnabled())) {
 			sequencer.stop();
-			createSequenceAndStart(previewScore, Math.max(0, tick));
+			if (range != null) {
+				createSequenceAndStart(previewScore, tick, range.start, range.end);
+			} else {
+				createSequenceAndStart(previewScore, Math.max(0, tick));
+			}
 		} else {
-			sequencer.setTickPosition(Math.max(0, tick));
-			if (previewScore != null) sequencer.setTempoInBPM(previewScore.getTempoOnTick(Math.max(0, tick)));
+			long position = range == null ? Math.max(0, tick) : range.position(tick);
+			sequencer.setTickPosition(position);
+			if (previewScore != null) sequencer.setTempoInBPM(previewScore.getTempoOnTick(position));
 		}
 	}
 
@@ -646,6 +685,9 @@ public final class MabiDLS {
 		Sequence sequence = new Sequence(Sequence.PPQ, MMLTickTable.TPQN);
 		int totalTick = score.getTotalTickLength();
 		Track track = sequence.createTrack();
+		// A silent V0 tail creates no note messages. Keep the conductor track
+		// alive through the last written note, including when seeking into it.
+		track.add(new MidiEvent(new MetaMessage(0x2f, new byte[0], 0), totalTick));
 
 		// マーカー
 		if (withMeta) {
@@ -692,9 +734,16 @@ public final class MabiDLS {
 	}
 
 	public Sequence createSequenceOnSepChannel(MMLScore score, long resumeTick) throws InvalidMidiDataException {
+		return createSequenceOnSepChannel(score, resumeTick, null);
+	}
+
+	private Sequence createSequenceOnSepChannel(MMLScore score, long resumeTick, RangePlayback range) throws InvalidMidiDataException {
 		Sequence sequence = new Sequence(Sequence.PPQ, MMLTickTable.TPQN);
 		int totalTick = score.getTotalTickLength();
 		Track track = sequence.createTrack();
+		// A silent V0 tail creates no note messages. Keep the conductor track
+		// alive through the last written note, including when seeking into it.
+		track.add(new MidiEvent(new MetaMessage(0x2f, new byte[0], 0), totalTick));
 
 		// グローバルテンポ
 		List<MMLTempoEvent> globalTempoList = score.getTempoEventList();
@@ -726,12 +775,12 @@ public final class MabiDLS {
 									channel, channel + BASE_MIDI_PART, mmlTrack.getAttackDelayCorrect(i), resumeTick,
 									(note, velocity) -> convertVelocityOnAtt(instClass, note, velocity),
 									instClass.getProgram() == program ? recordedSlurs.get(instClass) : null,
-									globalTempoList, BASE_MIDI_PART);
+									globalTempoList, BASE_MIDI_PART, range);
 						} else {
 							MMLMidiTrack midiTrack = new MMLMidiTrack(instClass);
 							midiTrack.setAttackDelayCorrect(mmlTrack.getAttackDelayCorrect(i));
 							midiTrack.add(eventList);
-							convertMidiPart(sequence.createTrack(), midiTrack.getNoteEventList(), channel, instClass, 1, true);
+							convertMidiPart(sequence.createTrack(), midiTrack.getNoteEventList(), channel, instClass, range == null ? 1 : 0, true);
 						}
 					}
 				}
@@ -739,7 +788,7 @@ public final class MabiDLS {
 			trackIndex++;
 		}
 
-		return sequence;
+		return range == null ? sequence : range.clip(sequence, score.getTempoOnTick(range.start));
 	}
 
 	/**

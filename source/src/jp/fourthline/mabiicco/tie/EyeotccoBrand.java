@@ -16,7 +16,7 @@ public final class EyeotccoBrand {
     public static final String NAME = "Eyeotcco";
     public static final String KOREAN_NAME = "이엇꼬";
     public static final String LOCAL_NAME = text(NAME, KOREAN_NAME, NAME);
-    private static final String SERIES = EyeotccoBrand.class.getPackage().getSpecificationVersion();
+    private static final String SERIES = EyeotccoBrand.class.getPackage().getImplementationVersion();
     public static final String VERSION = SERIES == null ? text("Development", "개발 버전", "開発版")
             : SERIES + " " + text("Beta", "베타", "ベータ");
     public static final String ORIGIN_NOTICE = text("Eyeotcco is an unofficial fork of MabiIcco by fourthline.",
@@ -34,6 +34,19 @@ public final class EyeotccoBrand {
     private static final Map<Integer, ImageIcon> ICONS = new ConcurrentHashMap<>();
 
     private EyeotccoBrand() {}
+
+    /** Keep the launcher icon intact when the in-app theme changes. */
+    public static ImageIcon toolbarIcon(int size) {
+        var source = icon(size);
+        if (!jp.fourthline.mabiicco.ui.color.ColorSet.isGray()) return source;
+        return ICONS.computeIfAbsent(-size, ignored -> {
+            var image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+            var g = image.createGraphics();
+            try { source.paintIcon(null, g, 0, 0); } finally { g.dispose(); }
+            jp.fourthline.mabiicco.ui.color.ColorSet.muteImage(image);
+            return new ImageIcon(image, TITLE);
+        });
+    }
 
     /** Scale the supplied app icon for a UI surface, preserving its transparency. */
     public static ImageIcon icon(int size) {

@@ -128,6 +128,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	private final MMLEditor editor;
+	private final java.util.concurrent.atomic.AtomicLong playbackRequest = new java.util.concurrent.atomic.AtomicLong();
 	private final KeyboardEditor keyboardEditor;
 	private final VelocityEditor velocityEditor;
 
@@ -367,12 +368,68 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	 * 再生スタート（現在のシーケンス位置を使用）
 	 */
 	public void startSequence() {
+		startSequence(null, false);
+	}
+
+	public int rhythmSourceTick() {
+		int tick = editor.rhythmSourceTick();
+		return tick >= 0 ? tick : (int)getEditSequencePosition();
+	}
+
+	public MMLEditor.TickRange timeSelection() {
+		return editor.timeSelection();
+	}
+
+	public void startSequence(MMLEditor.TickRange interval, boolean resume) {
+		long cursor = pianoRollView.getSequencePosition();
+		long start = interval != null && (!resume || cursor < interval.start() || cursor >= interval.end())
+				? interval.start() : cursor;
+		if (interval != null) pianoRollView.setSequenceTick(start);
+		long request = playbackRequest.incrementAndGet();
+		var score = mmlScore;
 		MabiIccoExecutor.getInstance().submit(() -> {
 			NanoTime time = NanoTime.start();
-			long startTick = pianoRollView.getSequencePosition();
-			MabiDLS.getInstance().createSequenceAndStart(mmlScore, startTick);
-			ActionDispatcher.getInstance().showTime("play", time);
+			var dls = MabiDLS.getInstance();
+			try {
+				synchronized (dls) {
+					if (request != playbackRequest.get()) return;
+					if (interval == null) dls.createSequenceAndStart(score, start);
+					else {
+						dls.createSequenceAndStart(score, start, interval.start(), interval.end());
+						if (!dls.isRangeLoopActive()) throw new IllegalStateException(
+								text("Cannot loop this selection.", "이 구간을 반복할 수 없습니다.", "選択範囲をループできません。"));
+					}
+				}
+				ActionDispatcher.getInstance().showTime("play", time);
+			} catch (RuntimeException failure) {
+				java.awt.EventQueue.invokeLater(() -> {
+					if (request != playbackRequest.get()) return;
+					ActionDispatcher.getInstance().doAction(this, ActionDispatcher.STOP);
+					JOptionPane.showMessageDialog(parentFrame, failure.getMessage());
+				});
+			}
 		});
+	}
+
+	public void stopPlayback() {
+		playbackRequest.incrementAndGet();
+		var dls = MabiDLS.getInstance();
+		synchronized (dls) {
+			dls.getSequencer().stop();
+			dls.clearRangeLoop();
+		}
+	}
+
+	/** Commit the checked copy through the existing single-step undo stack. */
+	public void applyTiming(MMLScore result) {
+		if (result == mmlScore || java.util.Arrays.equals(mmlScore.getObjectState(), result.getObjectState())) return;
+		documentRebuildKey = new Object();
+		mmlScore = result;
+		resetTrackView();
+		updateSelectedTrackAndMMLPart();
+		updateActivePart(false);
+		restoreScorebookCutBar();
+		updatePianoRollView();
 	}
 
 	/**

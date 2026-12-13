@@ -120,6 +120,7 @@ public final class MabiIcco {
 		splash.dispose();
 
 		dls.getWavout().startDataLine();
+		java.awt.EventQueue.invokeLater(() -> jp.fourthline.mabiicco.ui.ReleaseNotes.show(mainFrame, true));
 	}
 
 	private void startOpen(ActionDispatcher dispatcher, String s) {

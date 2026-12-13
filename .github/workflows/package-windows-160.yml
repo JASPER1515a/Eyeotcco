@@ -1,0 +1,162 @@
+name: Package and verify Eyeotcco 1.6.0 for Windows
+on:
+  workflow_call:
+    outputs:
+      sha:
+        description: SHA-256 of the verified Windows installer
+        value: ${{ jobs.windows.outputs.sha }}
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 55
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+    defaults:
+      run:
+        shell: python
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      OLD_PRODUCT: '{F97261D4-D331-5026-964B-E530354BF8C9}'
+      NEW_PRODUCT: '{C155BA5D-B958-501E-9104-1CF3234C51B1}'
+      INSTALLER: dist/Eyeotcco-1.6.0-x64.msi
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          architecture: x64
+      - name: Verify the source, install 1.5.5 and fetch ECJ
+        run: |
+          import ctypes, hashlib, os, subprocess
+          from pathlib import Path
+
+          sha = os.environ["GITHUB_SHA"]
+          if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != sha:
+              raise SystemExit("Unexpected source revision")
+          if Path("VERSION").read_text("ascii").strip() != "1.6.0":
+              raise SystemExit("Unexpected release version")
+          notes = subprocess.check_output(["git", "show", sha + ":RELEASE.md"])
+          if b"\r" in notes or Path("RELEASE.md").read_bytes() != notes:
+              raise SystemExit("Release notes must match the committed LF bytes")
+
+          def fetch(url, path, expected):
+              subprocess.run(["curl.exe", "--proto", "=https", "--proto-redir", "=https",
+                              "-fsSL", "--retry", "3", "-o", path, url], check=True)
+              with path.open("rb") as stream:
+                  if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                      raise SystemExit(f"Bad SHA-256 for {path.name}")
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base = Path(os.environ["LOCALAPPDATA"]) / "Programs/Eyeotcco"
+          state = ctypes.windll.msi.MsiQueryProductStateW
+          if base.exists() or any(state(os.environ[key]) == 5 for key in ("OLD_PRODUCT", "NEW_PRODUCT")):
+              raise SystemExit("Expected a clean Windows runner")
+          fetch(f"https://github.com/{repo}/releases/download/v1.5.5/Eyeotcco-1.5.5-x64.msi",
+                temp / "base.msi", "a05aee894972cfa9ee34f8ec5fa2508137700c70225b13220ada22c7b7821e68")
+          setup = subprocess.run(["msiexec.exe", "/i", temp / "base.msi", "/qn", "/norestart",
+                                  "/L*v", temp / "initial-install.log"])
+          if setup.returncode not in (0, 3010) or state(os.environ["OLD_PRODUCT"]) != 5:
+              raise SystemExit(f"1.5.5 installation failed (msiexec {setup.returncode})")
+          fetch("https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar",
+                temp / "ecj.jar", "29f6d3918ee02db4400c103bc25dd90a22491c3a395867d9393070cb96a7dd29")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f"EYEOTCCO={base}", file=env)
+      - name: Restore the locked offline reader, run Java regressions and build the MSI
+        run: |
+          import os, subprocess, sys
+          from pathlib import Path
+          base = os.environ["EYEOTCCO"]
+          compiler = Path(os.environ["RUNNER_TEMP"]) / "ecj.jar"
+          subprocess.run([sys.executable, "packaging/prepare_reader.py", "--base", base, "--output", "omr"], check=True)
+          subprocess.run([sys.executable, "packaging/build.py", "--base", base, "--compiler", compiler,
+                          "--reader", "omr", "--output", "dist", "--msi"], check=True)
+      - name: Upgrade silently to 1.6.0 and verify the installed payload and release notes
+        run: |
+          import ctypes, os, subprocess, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, str(Path("packaging").resolve()))
+          from build_installer import read_release
+
+          installer = Path(os.environ["INSTALLER"]).resolve(strict=True)
+          if installer.stat().st_size > 512 * 1024**2:
+              raise SystemExit("MSI exceeds the installed updater's size limit")
+          temp = Path(os.environ["RUNNER_TEMP"])
+          setup = subprocess.run(["msiexec.exe", "/i", installer, "/qn", "/norestart",
+                                  "/L*v", temp / "upgrade.log"])
+          if setup.returncode not in (0, 3010):
+              raise SystemExit(f"Upgrade failed (msiexec {setup.returncode})")
+          state = ctypes.windll.msi.MsiQueryProductStateW
+          if state(os.environ["OLD_PRODUCT"]) == 5 or state(os.environ["NEW_PRODUCT"]) != 5:
+              raise SystemExit("MSI did not replace the original product")
+          app = Path(os.environ["EYEOTCCO"]).resolve(strict=True)
+          files = read_release(app)
+          with zipfile.ZipFile(files["app/Eyeotcco.jar"]) as jar:
+              if jar.read("eyeotcco/RELEASE.md") != Path("RELEASE.md").read_bytes():
+                  raise SystemExit("Installed update notes differ from RELEASE.md")
+          print(f"Verified installed product, {len(files)} payload files and update notes")
+      - name: Test the installed Python runtime and recognize PDF and PNG scores
+        id: verify
+        run: |
+          import hashlib, os, subprocess, xml.etree.ElementTree as ET
+          from pathlib import Path
+          reader = Path(os.environ["EYEOTCCO"]) / "omr"
+          python = [reader / "python.exe", "-B", "-X", "utf8", "-u"]
+          subprocess.run([*python, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"], check=True)
+          for name, mode in (("scale.pdf", "28m"), ("scale.png", "2m")):
+              source = (Path("qa/portable/Samples") / name).resolve(strict=True)
+              output = Path(os.environ["RUNNER_TEMP"]) / f"{name}.xml"
+              run = subprocess.run([*python, reader / "recognize.py", "--worker", mode], cwd=reader,
+                                   input=f"{source}\n{output}\n", stdout=subprocess.PIPE, encoding="utf-8", timeout=360)
+              print(run.stdout)
+              run.check_returncode()
+              if "RESULT 1 " not in run.stdout or "DONE" not in run.stdout.splitlines():
+                  raise SystemExit(f"Reader did not finish {name}")
+              if not ET.parse(output).findall(".//note/pitch"):
+                  raise SystemExit(f"No pitched notes found in {name}")
+          msi = Path(os.environ["INSTALLER"])
+          with msi.open("rb") as stream:
+              sha = hashlib.file_digest(stream, "sha256").hexdigest()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+              print(f"sha={sha}", file=outputs)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(f"Verified 1.5.5 → 1.6.0 upgrade, release notes and reader. SHA-256 of {msi.name}: {sha}", file=summary)
+      - name: Show Windows Installer diagnostics on failure
+        if: failure()
+        run: |
+          import os
+          from pathlib import Path
+          for name in ("initial-install.log", "upgrade.log"):
+              log = Path(os.environ["RUNNER_TEMP"]) / name
+              if log.is_file():
+                  data = log.read_bytes()
+                  lines = data.decode("utf-16" if data.startswith(b"\xff\xfe") else "utf-8", errors="replace").splitlines()
+                  print(name)
+                  for i, line in enumerate(lines):
+                      if "Return value 3" in line:
+                          print("\n".join(lines[max(0, i - 30):i + 1]))
+                          break
+                  print("\n".join(lines[-15:]))
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Eyeotcco-1.6.0-x64
+          path: dist/Eyeotcco-1.6.0-x64.msi
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

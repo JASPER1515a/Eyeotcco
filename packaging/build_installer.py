@@ -87,9 +87,27 @@ def file_id(prefix, name):
     return prefix + hashlib.sha256(name.casefold().encode("utf-8")).hexdigest()[:24]
 
 
-def filename_pair(name, number):
-    # Unique invariant DOS aliases also permit Korean names on English systems.
-    return f"E{number:07X}|" + name
+def filename_pair(name, number, prefix="E"):
+    # Files and directories share a DOS namespace. Use a separate prefix for each.
+    return f"{prefix}{number:07X}|" + name
+
+
+def author_features(add, files):
+    # Windows Installer limits each feature to 1,600 components. Each file is
+    # one component, and the shell integration also belongs to the editor.
+    reader = sorted(rel for rel in files if Path(rel).parts[0].casefold() == "omr")
+    if len(files) - len(reader) + 1 > 1600:
+        raise ValueError("Editor exceeds the MSI limit of 1,600 components per feature")
+    add("Feature", [("Editor", None, "Eyeotcco", "MMI Editor", None, 1, "INSTALLDIR", 0)])
+    groups = {}
+    batch_size = 1500
+    for start in range(0, len(reader), batch_size):
+        feature = f"Reader{start // batch_size + 1:03d}"
+        # Hide the batches and keep them with Editor (FollowParent | UIDisallowAbsent).
+        add("Feature", [(feature, "Editor", "Sheet music reader", None, 0, 1, "INSTALLDIR", 2 | 16)])
+        for rel in reader[start:start + batch_size]:
+            groups[rel] = feature
+    return groups
 
 
 def read_release(src):
@@ -217,12 +235,12 @@ def build(src, output):
         dir_ids = {Path("."):"INSTALLDIR"}
         for i,path in enumerate(dirs,1):
             dir_ids[path]=file_id("D",path.as_posix())
-            add("Directory",[(dir_ids[path],dir_ids[path.parent],filename_pair(path.name,i))])
-        add("Feature",[("Editor",None,"Eyeotcco","MMI Editor",None,1,"INSTALLDIR",0)])
-        def component(cid, directory, ident):
+            add("Directory",[(dir_ids[path],dir_ids[path.parent],filename_pair(path.name,i,"D"))])
+        reader_groups = author_features(add, files)
+        def component(cid, directory, ident, feature="Editor"):
             reg_id = "K"+cid
             add("Component",[(cid,guid(ident),directory,260,None,reg_id)])
-            add("FeatureComponents",[("Editor",cid)])
+            add("FeatureComponents",[(feature,cid)])
             add("Registry",[(reg_id,1,r"Software\Eyeotcco\Installer\Components",cid,"1",cid)])
         cab_files = []
         ids = {}
@@ -231,7 +249,7 @@ def build(src, output):
             cid = file_id("C",rel)
             ids[rel]=fid
             relpath = Path(rel)
-            component(cid,dir_ids[relpath.parent],"file/"+rel.casefold())
+            component(cid,dir_ids[relpath.parent],"file/"+rel.casefold(),reader_groups.get(rel,"Editor"))
             version,language = version_info(path)
             add("File",[(fid,cid,filename_pair(path.name,i),path.stat().st_size,version,language,512,i)])
             if not version:

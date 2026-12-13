@@ -98,6 +98,8 @@ final class ColorPalette {
 	private Color baseColor;
 	private final ArrayList<Color> rectColorTable = new ArrayList<>();
 	private final ArrayList<Color> fillColorTable = new ArrayList<>();
+	private final ArrayList<Color> grayRect = new ArrayList<>();
+	private final ArrayList<Color> grayFill = new ArrayList<>();
 
 	public ColorPalette(Color baseColor) {
 		setColor(baseColor);
@@ -106,10 +108,14 @@ final class ColorPalette {
 	public void setColor(Color baseColor) {
 		rectColorTable.clear();
 		fillColorTable.clear();
+		grayRect.clear();
+		grayFill.clear();
 		this.baseColor = baseColor;
 		for (ColorPattern pattern : ColorPattern.values()) {
 			rectColorTable.add( pattern.getRectColor(baseColor) );
 			fillColorTable.add( pattern.getFillColor(baseColor) );
+			grayRect.add(ColorSet.muted(pattern.getRectColor(baseColor)));
+			grayFill.add(ColorSet.muted(pattern.getFillColor(baseColor)));
 		}
 	}
 
@@ -118,12 +124,8 @@ final class ColorPalette {
 	}
 
 	private Color getColor(List<Color> colorList, ColorPattern pattern) {
-		int index = 0;
-		var list = ColorPattern.values();
-		for (; index < list.length; index++) {
-			if (list[index] == pattern) break;
-		}
-		return colorList.get(index % colorList.size());
+		if (ColorSet.isGray()) colorList = colorList == rectColorTable ? grayRect : grayFill;
+		return colorList.get(pattern.ordinal());
 	}
 
 	public Color getActiveRectColor() {

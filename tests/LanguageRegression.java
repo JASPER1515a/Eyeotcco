@@ -63,14 +63,28 @@ public final class LanguageRegression {
         AppLanguage.initialize(Path.of(System.getProperty("user.home"), ".mabiicco.config"));
         equal(expected, Locale.getDefault().getLanguage());
         equal(expected, JComponent.getDefaultLocale().getLanguage());
-        String series = EyeotccoBrand.class.getPackage().getSpecificationVersion();
-        if (series == null) throw new AssertionError("Missing release series in packaged editor");
+        String series = EyeotccoBrand.class.getPackage().getImplementationVersion();
+        if (series == null) throw new AssertionError("Missing release version in packaged editor");
         String version = series + " " + switch (expected) {
             case "ko" -> "베타";
             case "ja" -> "ベータ";
             default -> "Beta";
         };
         equal(version, AppResource.getVersionText());
+        String languageHeading = switch (expected) {
+            case "ko" -> "한국어";
+            case "ja" -> "日本語";
+            default -> "English";
+        };
+        try (var in = ReleaseNotes.class.getResourceAsStream("/eyeotcco/RELEASE.md")) {
+            String body = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).replace("\r", "");
+            String section = body.split("## " + languageHeading + "\n", 2)[1].split("\n## ", 2)[0].strip();
+            equal(section, ReleaseNotes.content());
+        }
+        equal(true, ReleaseNotes.shouldShow(series, "", true));
+        equal(true, ReleaseNotes.shouldShow(series, "1.5.5", true));
+        equal(false, ReleaseNotes.shouldShow(series, series, true));
+        equal(true, ReleaseNotes.shouldShow(series, series, false));
         if (!AppResource.getAppTitle().endsWith(" | " + version)) throw new AssertionError(AppResource.getAppTitle());
         String[] labels = switch (expected) {
             case "ko" -> new String[] {"파일", "류트,N", "연습", "언어", "상단 UI 크기", "같은 볼륨의 노트 전체 선택"};

@@ -108,7 +108,24 @@ public final class AppResource {
 			if (url == null) {
 				System.err.println("not found icon: " + path + " > " + url);
 			} else {
-				icon = new ImageIcon(url);
+				icon = new ImageIcon(url) {
+					private static final long serialVersionUID = 1L;
+					private java.awt.image.BufferedImage gray;
+					@Override public void paintIcon(java.awt.Component c, java.awt.Graphics g, int x, int y) {
+						if (!jp.fourthline.mabiicco.ui.color.ColorSet.isGray() || getIconWidth() > 96) {
+							super.paintIcon(c, g, x, y);
+							return;
+						}
+						if (gray == null) {
+							gray = new java.awt.image.BufferedImage(getIconWidth(), getIconHeight(),
+									java.awt.image.BufferedImage.TYPE_INT_ARGB);
+							var pen = gray.createGraphics();
+							try { super.paintIcon(c, pen, 0, 0); } finally { pen.dispose(); }
+							jp.fourthline.mabiicco.ui.color.ColorSet.muteImage(gray);
+						}
+						g.drawImage(gray, x, y, c);
+					}
+				};
 				iconMap.put(path, icon);
 			}
 		}

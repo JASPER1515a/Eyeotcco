@@ -28,6 +28,8 @@ import jp.fourthline.mabiicco.MabiIccoProperties;
 import jp.fourthline.mabiicco.tie.EyeotccoBrand;
 import jp.fourthline.mabiicco.tie.ScorebookExportDialog;
 import jp.fourthline.mabiicco.ui.editor.TempoAutomationDialog;
+import jp.fourthline.mabiicco.ui.editor.ChordDialog;
+import jp.fourthline.mabiicco.ui.editor.SwingDialog;
 import jp.fourthline.mabiicco.tie.EyeotccoIcon;
 import jp.fourthline.mabiicco.tie.ScoreValidationDialog;
 import jp.fourthline.mabiicco.ui.PianoRollView.PaintMode;
@@ -119,6 +121,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	private PlayStateComponent<JMenuItem> xExportMenu = null;
 
 	private JButton loopButton = null;
+	private JButton rangeLoopButton;
 
 	private final MenuWithIndex[] fileHistory = new MenuWithIndex[ MabiIccoProperties.MAX_FILE_HISTORY ];
 
@@ -133,7 +136,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 
 		setTitleAndFileName(null);
 		setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-		loadWindowPeoperties();
+		loadWindowProperties();
 		addComponentListener(this);
 		setIconImages(List.of(EyeotccoBrand.icon(16).getImage(), EyeotccoBrand.icon(32).getImage(),
 				EyeotccoBrand.icon(48).getImage(), EyeotccoBrand.icon(256).getImage()));
@@ -261,6 +264,10 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		fileMenu.add(new JSeparator());
 
 		createMenuItem(fileMenu, "mml.input.import", ActionDispatcher.FILE_IMPORT, true);
+		if (SheetMusicImport.supported()) {
+			createMenuItem(fileMenu, new JMenuItem(SheetMusicImport.TITLE + " (PDF, JPG, PNG)…"),
+					ActionDispatcher.SHEET_IMPORT, true, null);
+		}
 		createMenuItem(fileMenu, "menu.midiExport", ActionDispatcher.MIDI_EXPORT);
 		createMenuItem(fileMenu, "wavout", ActionDispatcher.WAVOUT, true);
 		createMenuItem(fileMenu, "mml.export", ActionDispatcher.OTHER_MML_EXPORT);
@@ -335,6 +342,11 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		tempoAutomation.addActionListener(e -> TempoAutomationDialog.show(this, mmlSeqView, mmlSeqView.getEditSequencePosition()));
 		editMenu.add(tempoAutomation);
 		noplayFunctions.add(new PlayStateComponent<>(tempoAutomation));
+		JMenuItem swing = new JMenuItem(SwingDialog.TITLE + "…");
+		swing.setName("eyeotcco.notes.swing");
+		swing.addActionListener(e -> SwingDialog.show(this, mmlSeqView, 0, 0));
+		editMenu.add(swing);
+		noplayFunctions.add(new PlayStateComponent<>(swing));
 		createMenuItem(editMenu, "edit.allClearTempo", ActionDispatcher.ALL_CLEAR_TEMPO, true);
 		createMenuItem(editMenu, "mml.generate", ActionDispatcher.MML_GENERATE, true);
 		createMenuItem(editMenu, "edit.keyboard.input", ActionDispatcher.KEYBOARD_INPUT, true,
@@ -353,6 +365,14 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		createMenuItem(trackMenu, "menu.duplicateTrack", ActionDispatcher.DUPLICATE_TRACK, true,
 				KeyStroke.getKeyStroke(KeyEvent.VK_D, InputEvent.CTRL_DOWN_MASK));
 
+		JMenuItem chordInput = new JMenuItem(ChordDialog.TITLE + "…");
+		chordInput.addActionListener(e -> ChordDialog.show(this, mmlSeqView));
+		trackMenu.add(chordInput);
+		noplayFunctions.add(new PlayStateComponent<>(chordInput));
+		JMenuItem bassInput = new JMenuItem(ChordDialog.BASS + "…");
+		bassInput.addActionListener(e -> ChordDialog.show(this, mmlSeqView, true));
+		trackMenu.add(bassInput);
+		noplayFunctions.add(new PlayStateComponent<>(bassInput));
 		trackMenu.add(new JSeparator());
 
 		createMenuItem(trackMenu, "menu.trackProperty", ActionDispatcher.TRACK_PROPERTY, true,
@@ -382,6 +402,8 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		createMenuItem(playMenu, "menu.stop", ActionDispatcher.STOP,
 				KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
 		createMenuItem(playMenu, "menu.pause", ActionDispatcher.PAUSE);
+		createMenuItem(playMenu, "menu.rangeLoop", ActionDispatcher.RANGE_LOOP,
+				KeyStroke.getKeyStroke(KeyEvent.VK_F5, InputEvent.SHIFT_DOWN_MASK));
 
 		playMenu.add(new JSeparator());	
 
@@ -401,6 +423,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		createCheckMenu(settingMenu, "view.tempo", appProperties.enableViewTempo);
 		createCheckMenu(settingMenu, "view.marker", appProperties.enableViewMarker);
 		createCheckMenu(settingMenu, "view.range", appProperties.viewRange);
+		createCheckMenu(settingMenu, "view.hideTimbreBoundaryLabels", appProperties.hideTimbreBoundaryLabels);
 		createCheckMenu(settingMenu, "view.instAttr", appProperties.instAttr);
 		createCheckMenu(settingMenu, "view.showAllVelocity", appProperties.showAllVelocity);
 		createCheckMenu(settingMenu, "view.velocity", appProperties.viewVelocityLine);
@@ -437,6 +460,9 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		menuBar.add(helpMenu);
 
 		createMenuItem(helpMenu, "menu.about", ActionDispatcher.ABOUT);
+		JMenuItem changes = new JMenuItem(ReleaseNotes.TITLE);
+		changes.addActionListener(e -> ReleaseNotes.show(this, false));
+		helpMenu.add(changes);
 		createMenuItem(helpMenu, "menu.shortcutInfo", ActionDispatcher.SHORTCUT_INFO);
 		createMenuItem(helpMenu, "menu.mmlErrList", ActionDispatcher.MML_ERR_LIST);
 		if (!appProperties.useDefaultSoundBank.get()) {
@@ -575,6 +601,8 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		createToolButton(transport, "menu.pause", ActionDispatcher.PAUSE, false);
 		createToolButton(transport, "menu.stop", ActionDispatcher.STOP, false);
 		loopButton = createToolButton(transport, "menu.loop", ActionDispatcher.TOGGLE_LOOP, false).get();
+		rangeLoopButton = createToolButton(transport, "menu.rangeLoop", ActionDispatcher.RANGE_LOOP, false).get();
+		rangeLoopButton.setToolTipText(appText("menu.rangeLoop") + "  (Shift+F5)");
 		top.add(transport);
 		timeBox.setFont(AppResource.MONO_FONT);
 		timeBox.setFocusable(false);
@@ -674,7 +702,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	public void updateTopUiScale() {
 		TopUiScale scale = appProperties.topUiScale.get();
 		scale.apply(getJMenuBar(), northPanel);
-		brand.setIcon(EyeotccoBrand.icon(scale.px(36)));
+		brand.setIcon(EyeotccoBrand.toolbarIcon(scale.px(36)));
 		brand.setIconTextGap(scale.px(8));
 		brand.setText("<html><b style='font-size:" + scale.px(15) + "px'>" + EyeotccoBrand.NAME
 				+ "</b><br><span style='font-size:" + scale.px(10) + "px'>" + text("", EyeotccoBrand.KOREAN_NAME + " · ", "")
@@ -762,29 +790,52 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 				: filename + " — " + AppResource.getAppTitle());
 	}
 
-	private void loadWindowPeoperties() {
-		Rectangle rect = appProperties.getWindowRect();
-		if (rect == null) {
-			setSize(1024, 768);
-			setLocationRelativeTo(null);
-		} else {
-			setBounds(rect);
-		}
+	private Rectangle normalBounds;
+	private boolean wasMaximized;
 
-		if (appProperties.windowMaximize.get()) {
-			this.setExtendedState(MAXIMIZED_BOTH);
+	private void loadWindowProperties() {
+		var screens = new ArrayList<Rectangle>();
+		for (var device : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+			var config = device.getDefaultConfiguration();
+			Rectangle bounds = config.getBounds();
+			Insets insets = getToolkit().getScreenInsets(config);
+			screens.add(new Rectangle(bounds.x + insets.left, bounds.y + insets.top,
+					bounds.width - insets.left - insets.right, bounds.height - insets.top - insets.bottom));
 		}
+		normalBounds = restoreBounds(appProperties.getWindowRect(), screens);
+		setBounds(normalBounds);
+		wasMaximized = appProperties.windowMaximize.get();
+		if (wasMaximized) setExtendedState(MAXIMIZED_BOTH);
+		addWindowStateListener(event -> updateWindowProperties());
+	}
 
+	static Rectangle restoreBounds(Rectangle saved, List<Rectangle> screens) {
+		Rectangle primary = screens.get(0);
+		if (saved == null || saved.width < 160 || saved.height < 100) {
+			saved = new Rectangle(primary.x + 40, primary.y + 40, 1200, 850);
+		}
+		for (Rectangle screen : screens) {
+			Rectangle visible = screen.intersection(saved);
+			if (saved.width <= screen.width && saved.height <= screen.height
+					&& visible.width >= 120 && visible.height >= 50 && saved.y >= screen.y - 10
+					&& saved.y <= screen.y + screen.height - 40) return new Rectangle(saved);
+		}
+		// The last display was disconnected, or its saved coordinates are unusable.
+		int w = Math.min(saved.width, primary.width);
+		int h = Math.min(saved.height, primary.height);
+		return new Rectangle(primary.x + (primary.width - w) / 2, primary.y + (primary.height - h) / 2, w, h);
 	}
 
 	private void updateWindowProperties() {
-		int extendedState = this.getExtendedState();
-		if ( (extendedState & MAXIMIZED_BOTH) == MAXIMIZED_BOTH ) {
-			appProperties.windowMaximize.set(true);
-		} else {
-			appProperties.windowMaximize.set(false);
-			appProperties.setWindowRect(this.getBounds());
-		}
+		int state = getExtendedState();
+		if (!isShowing() || (state & ICONIFIED) != 0) return;
+		wasMaximized = (state & MAXIMIZED_BOTH) == MAXIMIZED_BOTH;
+		if (state == NORMAL) normalBounds = getBounds();
+	}
+
+	public void saveWindowProperties() {
+		updateWindowProperties();
+		appProperties.saveWindowState(normalBounds, wasMaximized);
 	}
 
 	public MMLSeqView getMMLSeqView() {
@@ -901,6 +952,10 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 
 	public void setXExport(boolean b) {
 		xExportMenu.setEnabled(b);
+	}
+
+	public void updateRangeLoop(boolean b) {
+		rangeLoopButton.setSelected(b);
 	}
 
 	public void updateLoop(boolean b) {

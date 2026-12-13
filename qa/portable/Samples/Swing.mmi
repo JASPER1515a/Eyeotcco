@@ -1,0 +1,18 @@
+[mml-score]
+version=1
+title=Swing - C G Am F
+author=
+time=4/4
+tempo=0T120
+mml-track=MML@t120l8v10cegegecdo3gb>dgd<bgbo4aceaecaefac>c<acfa,,;
+name=Melody
+program=0
+songProgram=-1
+panpot=64
+visible=true
+mml-track=MML@t120o3l8v6crgrcrgr<gr>dr<gr>drar>er<ar>er<fr>cr<fr>cr,,;
+name=Bass
+program=0
+songProgram=-1
+panpot=64
+visible=true

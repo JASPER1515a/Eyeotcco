@@ -27,14 +27,17 @@ public final class TiePreview {
             int normalChannel, int tiedChannel, int attackDelay, long resumeTick,
             IntBinaryOperator velocityConverter) throws InvalidMidiDataException {
         appendPart(track, notes, instrument, normalChannel, tiedChannel, attackDelay, resumeTick,
-                velocityConverter, null, List.of(), 0);
+                velocityConverter, null, List.of(), 0, null);
     }
 
     static void appendPart(Track track, List<MMLNoteEvent> notes, InstClass instrument,
             int normalChannel, int tiedChannel, int attackDelay, long resumeTick,
             IntBinaryOperator velocityConverter, CapturedSlurs captures, List<MMLTempoEvent> tempos,
-            int channelStride) throws InvalidMidiDataException {
-        long resume = Math.max(0, resumeTick);
+            int channelStride, RangePlayback range) throws InvalidMidiDataException {
+        // An exact loop boundary can be only one tick wide. Keep the normal
+        // preview's attack offset outside a selection, including WAV rendering.
+        int offset = range == null ? 1 : 0;
+        long resume = range == null ? Math.max(0, resumeTick) : range.start;
         TieSampleRegions regions = null;
         for (int first = 0; first < notes.size();) {
             MMLNoteEvent note = notes.get(first);
@@ -48,19 +51,23 @@ public final class TiePreview {
             }
             int capturedBank = captures != null && last == first + 1
                     ? captures.capturedBank(note, notes.get(last), tempos, attackDelay, resume) : 0;
+            // A recorded transition cannot be resumed in its middle. Rebuild
+            // it with pitch control when the first pass starts inside the clip.
+            if (range != null && (long) note.getTickOffset() + attackDelay < range.cursor
+                    && range.cursor < (long) notes.get(last).getEndTick() + attackDelay) capturedBank = 0;
             if (capturedBank != 0) {
                 int voice = tiedChannel + capturedBank * channelStride;
                 // At the measured velocity the clip already contains the attack, join and release.
                 event(track, ShortMessage.NOTE_ON, voice, note.getNote(), 127,
-                        (long) note.getTickOffset() + attackDelay + 1);
+                        (long) note.getTickOffset() + attackDelay + offset);
                 event(track, ShortMessage.NOTE_OFF, voice, note.getNote(), 0,
                         (long) notes.get(last).getEndTick() + attackDelay);
             } else if (last > first) {
                 if (regions == null) regions = TieSampleRegions.from(instrument);
                 appendChain(track, notes, first, last, instrument, regions, tiedChannel,
-                        attackDelay, resume, velocityConverter);
+                        attackDelay, resume, offset, velocityConverter);
             } else {
-                long on = Math.max(resume + 1, (long) note.getTickOffset() + attackDelay + 1);
+                long on = Math.max(resume + offset, (long) note.getTickOffset() + attackDelay + offset);
                 long off = (long) note.getEndTick() + attackDelay;
                 int velocity = clamp(velocityConverter.applyAsInt(note.getNote(), note.getVelocity()), 0, 127);
                 if (off > on && velocity > 0) {
@@ -80,10 +87,10 @@ public final class TiePreview {
     }
 
     private static void appendChain(Track track, List<MMLNoteEvent> notes, int first, int last,
-            InstClass instrument, TieSampleRegions regions, int channel, int delay, long resume,
+            InstClass instrument, TieSampleRegions regions, int channel, int delay, long resume, int offset,
             IntBinaryOperator velocityConverter) throws InvalidMidiDataException {
         long end = (long) notes.get(last).getEndTick() + delay;
-        long on = Math.max(resume + 1, (long) notes.get(first).getTickOffset() + delay + 1);
+        long on = Math.max(resume + offset, (long) notes.get(first).getTickOffset() + delay + offset);
         if (end <= on) return;
         MMLNoteEvent firstNote = notes.get(first);
         int anchor = instrument.convertNoteMML2Midi(firstNote.getNote());

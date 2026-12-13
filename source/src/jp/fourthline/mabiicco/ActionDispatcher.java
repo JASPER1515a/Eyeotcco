@@ -44,6 +44,9 @@ import jp.fourthline.mabiicco.midi.MMLMidiTrack;
 import jp.fourthline.mabiicco.midi.MabiDLS;
 import jp.fourthline.mabiicco.midi.SoundEnv;
 import jp.fourthline.mabiicco.ui.About;
+import jp.fourthline.mabiicco.ui.SheetMusicImport;
+import jp.fourthline.mabiicco.ui.editor.MMLEditor;
+import jp.fourthline.mabiicco.ui.editor.ChordDialog;
 import jp.fourthline.mabiicco.ui.MMLErrView;
 import jp.fourthline.mabiicco.ui.DLSSetupDialog;
 import jp.fourthline.mabiicco.ui.MMLSeqView;
@@ -121,6 +124,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	@Action public static final String TRACKS_VIEW = "tracks_view";
 	@Action public static final String ABOUT = "about";
 	@Action public static final String MIDI_EXPORT = "midi_export";
+	@Action public static final String SHEET_IMPORT = "sheet_import";
 	@Action public static final String FILE_IMPORT = "file_import";
 	@Action public static final String SELECT_DLS = "select_dls";
 	@Action public static final String SELECT_ALL = "select_all";
@@ -134,6 +138,8 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	@Action public static final String SWITCH_TRACK_PREV = "switch_track_prev";
 	@Action public static final String SWITCH_MMLPART_NEXT = "switch_mmlpart_next";
 	@Action public static final String SWITCH_MMLPART_PREV = "switch_mmlpart_prev";
+	@Action public static final String SAVE_RHYTHM = "save_rhythm";
+	@Action public static final String RANGE_LOOP = "range_loop";
 	@Action public static final String TOGGLE_LOOP = "toggle_loop";
 	@Action public static final String FILE_OPEN_WITH_HISTORY = "file_open_with_history";
 	@Action public static final String ALL_CLEAR_TEMPO = "all_clear_tempo";
@@ -171,7 +177,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	private final FileFilter mmsFilter = new FileNameExtensionFilter(AppResource.appText("file.mms"), "mms");
 	private final FileFilter mmiFilter = new FileNameExtensionFilter(AppResource.appText("file.mmi"), "mmi");
 	private final FileFilter mmlFilter = new FileNameExtensionFilter(AppResource.appText("file.mml"), "mml");
-	private final FileFilter allFilter = new FileNameExtensionFilter(AppResource.appText("file.all"), "mmi", "mms", "mml", "mid", "txt");
+	private final FileFilter allFilter = new FileNameExtensionFilter(AppResource.appText("file.all"), "mmi", "mms", "mml", "mid", "txt", "pdf", "png", "jpg", "jpeg");
 	private final FileFilter midFilter = new FileNameExtensionFilter(AppResource.appText("file.mid"), "mid");
 	private final FileFilter wavFilter = new FileNameExtensionFilter(AppResource.appText("file.wav"), "wav");
 	private final FileFilter txtFilter = new FileNameExtensionFilter(AppResource.appText("file.txt"), "txt");
@@ -212,7 +218,9 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		initRun = CompletableFuture.runAsync(() -> {
 			initializeFileChooser();
 			initializeActionMap();
-			MabiDLS.getInstance().addTrackEndNotifier(() -> stopAction());
+			MabiDLS.getInstance().addTrackEndNotifier(() -> java.awt.EventQueue.invokeLater(() -> {
+				if (mmlSeqView != null && !MabiDLS.getInstance().getSequencer().isRunning()) stopAction();
+			}));
 		});
 	}
 
@@ -257,6 +265,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		openFileChooser.addChoosableFileFilter(mmlFilter);
 		openFileChooser.addChoosableFileFilter(midFilter);
 		openFileChooser.addChoosableFileFilter(txtFilter);
+		if (SheetMusicImport.supported()) openFileChooser.addChoosableFileFilter(SheetMusicImport.FILTER);
 		saveFileChooser.addChoosableFileFilter(mmiFilter);
 		exportFileChooser.addChoosableFileFilter(midFilter);
 		wavoutFileChooser.addChoosableFileFilter(wavFilter);
@@ -304,6 +313,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		actionMap.put(SHOW_LICENSES, t -> new About().showLicenses(mainFrame));
 		actionMap.put(MIDI_EXPORT, t -> this.midiExportAction());
 		actionMap.put(FILE_IMPORT, t -> this.fileImportAction());
+		actionMap.put(SHEET_IMPORT, t -> fileImport(fileOpenDialog(SheetMusicImport.FILTER)));
 		actionMap.put(SELECT_DLS, t -> this.selectDLSFileAction());
 		actionMap.put(SELECT_ALL, t -> this.selectAction(() -> editState.selectAll()));
 		actionMap.put(SELECT_PREVIOUS_ALL, t -> this.selectAction(() -> editState.selectPreviousAll()));
@@ -316,6 +326,8 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		actionMap.put(SWITCH_TRACK_PREV, t -> mmlSeqView.switchTrack(false));
 		actionMap.put(SWITCH_MMLPART_NEXT, t -> mmlSeqView.switchMMLPart(true));
 		actionMap.put(SWITCH_MMLPART_PREV, t -> mmlSeqView.switchMMLPart(false));
+		actionMap.put(SAVE_RHYTHM, t -> ChordDialog.capture(mainFrame, mmlSeqView));
+		actionMap.put(RANGE_LOOP, t -> this.toggleRangeLoop());
 		actionMap.put(TOGGLE_LOOP, t -> this.toggleLoop());
 		actionMap.put(FILE_OPEN_WITH_HISTORY, t -> this.fileOpenWithHistory(t));
 		actionMap.put(ALL_CLEAR_TEMPO, t -> this.allClearTempo());
@@ -429,6 +441,10 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	}
 
 	public void checkAndOpenMMLFile(File file) {
+		if (SheetMusicImport.accepts(file)) {
+			fileImport(file);
+			return;
+		}
 		if (checkCloseModifiedFileState()) {
 			openMMLFile(file);
 		}
@@ -474,6 +490,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	private void quitAction() {
 		//  閉じる前に、変更が保存されていなければダイアログ表示する.
 		if (checkCloseModifiedFileState()) {
+			mainFrame.saveWindowProperties();
 			System.exit(0);
 		}
 	}
@@ -525,19 +542,19 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 			return;
 		}
 
-		if (checkCloseModifiedFileState()) {
-			SwingUtilities.invokeLater(() -> {
-				File file = fileOpenDialog();
-				if (file != null) {
-					openMMLFile(file);
-				}
-			});
-		}
+		SwingUtilities.invokeLater(() -> {
+			File file = fileOpenDialog();
+			if (file != null) checkAndOpenMMLFile(file);
+		});
 	}
 
 	private File fileOpenDialog() {
+		return fileOpenDialog(allFilter);
+	}
+
+	private File fileOpenDialog(FileFilter filter) {
 		String recentPath = appProperties.getRecentFile();
-		openFileChooser.setFileFilter(allFilter);
+		openFileChooser.setFileFilter(filter);
 		openFileChooser.setAcceptAllFileFilterUsed(false);
 		openFileChooser.setSelectedFile(null);
 		openFileChooser.setCurrentDirectory(new File(recentPath).getParentFile());
@@ -651,18 +668,28 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	}
 
 	public void fileImport(File file) {
+		if (SheetMusicImport.accepts(file)) {
+			SheetMusicImport.show(mainFrame, file, mmlSeqView, openedFile == null && !fileState.isModified(),
+					(score, report) -> showImport(file, score, report));
+			return;
+		}
 		if (file != null) {
 			var loader = new FileLoader(mainFrame, file).prepare();
 			NanoTime time = NanoTime.start();
 			MMLScore score = loader.parse();
 			showTime("import", time);
-			if (score != null) {
-				appProperties.setRecentFile(file.getPath());
-				// 新規ファイルに何も変更していない状態でインポートする場合は既存トラックを削除する
-				boolean newImport = (openedFile == null) && (!fileState.isModified());
-				new MMLImportPanel(mainFrame, score, mmlSeqView, newImport).showDialog();
-			}
+			if (score != null) showImport(file, score, null);
 		}
+	}
+
+	private void showImport(File file, MMLScore score, String report) {
+		appProperties.setRecentFile(file.getPath());
+		boolean newImport = openedFile == null && !fileState.isModified();
+		if (!newImport && SheetMusicImport.accepts(file)) {
+			// Adding parts must preserve the current project tempo map.
+			score.getTempoEventList().clear();
+		}
+		new MMLImportPanel(mainFrame, score, mmlSeqView, newImport).showDialog(report);
 	}
 
 	/**
@@ -716,24 +743,57 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		editState.paste(startTick);
 	}
 
+	private MMLEditor.TickRange loopingRange;
+
+	private void setLoopingRange(MMLEditor.TickRange value) {
+		loopingRange = value;
+		mainFrame.updateRangeLoop(value != null);
+	}
+
+	private void toggleRangeLoop() {
+		if (loopingRange != null) {
+			stopAction();
+			return;
+		}
+		var range = mmlSeqView.timeSelection();
+		if (range == null || range.start() >= mmlSeqView.getMMLScore().getTotalTickLength()) {
+			JOptionPane.showMessageDialog(mainFrame, text(
+					"Hold Alt and drag with the right mouse button to select a range within the score.",
+					"악보 안에서 Alt를 누르고 마우스 오른쪽 버튼으로 드래그해 구간을 선택하세요.",
+					"楽譜内でAltを押しながら右ドラッグして範囲を選択してください。"));
+			return;
+		}
+		var dls = MabiDLS.getInstance();
+		mmlSeqView.stopPlayback();
+		dls.setLoop(false);
+		mainFrame.updateLoop(false);
+		setLoopingRange(range);
+		mainFrame.disableNoplayItems();
+		mmlSeqView.startSequence(range, false);
+	}
+
 	private void stopAction() {
 		NanoTime time = NanoTime.start();
-		MabiDLS.getInstance().getSequencer().stop();
+		mmlSeqView.stopPlayback();
+		setLoopingRange(null);
 		showTime("stop", time);
 		mainFrame.enableNoplayItems();
 	}
 
 	private void pauseAction() {
-		stopAction();
+		if (!MabiDLS.getInstance().getSequencer().isRunning()) return;
+		mmlSeqView.stopPlayback();
 		mmlSeqView.pauseTickPosition();
+		mainFrame.enableNoplayItems();
 	}
 
 	private void playAction() {
 		if (MabiDLS.getInstance().getSequencer().isRunning()) {
 			pauseAction();
 		} else {
-			mmlSeqView.startSequence();
+			checkPausedRange();
 			mainFrame.disableNoplayItems();
+			mmlSeqView.startSequence(loopingRange, true);
 		}
 	}
 
@@ -778,6 +838,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 
 	@Override
 	public void notifyUpdateEditState() {
+		checkPausedRange();
 		mainFrame.setSelectedEdit(editState.hasSelectedNote());
 		mainFrame.setPasteEnable(editState.canPaste());
 		mainFrame.setRemoveRestsBetweenNotesEnable(editState.hasSelectedMultipleConsecutiveNotes());
@@ -790,7 +851,13 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		editObservers.forEach(t -> t.notifyUpdateEditState());
 	}
 
+	private void checkPausedRange() {
+		if (loopingRange != null && !MabiDLS.getInstance().getSequencer().isRunning()
+				&& !loopingRange.equals(mmlSeqView.timeSelection())) setLoopingRange(null);
+	}
+
 	private void toggleLoop() {
+		if (loopingRange != null) stopAction();
 		MabiDLS dls = MabiDLS.getInstance();
 		dls.setLoop( !dls.isLoop() );
 		mainFrame.updateLoop( dls.isLoop() );

@@ -58,6 +58,10 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	private EditMode editMode = EditMode.SELECT;
 	// Keep the entire Alt gesture out of the normal move/resize/double-click path.
 	private boolean tieGesture;
+	private Point altRangeAnchor;
+	private MMLEventList rangePart;
+	private int rangeStart, rangeEnd;
+	private boolean rangeDragging;
 	private boolean suppressTieClick;
 	private final TieLimitNotice tieLimitNotice = new TieLimitNotice();
 
@@ -125,6 +129,8 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		newPopupMenu(AppResource.appText("edit.select_after_all"), ActionDispatcher.SELECT_AFTER_ALL);
 		newPopupMenu(AppResource.appText("edit.select_all_same_pitch"), ActionDispatcher.SELECT_ALL_SAME_PITCH);
 		newPopupMenu(AppResource.appText("edit.select_all_same_volume"), ActionDispatcher.SELECT_ALL_SAME_VOLUME);
+		newPopupMenu(AppResource.appText("menu.rangeLoop"), ActionDispatcher.RANGE_LOOP);
+		newPopupMenu(RhythmEditor.CAPTURE, ActionDispatcher.SAVE_RHYTHM);
 		popupMenu.add(new JSeparator());
 		addSelectedTiesMenu = new JMenuItem(text("Add slurs between selected notes", "선택한 노트 사이 이음줄 추가", "選択した音符間にスラーを追加"));
 		addSelectedTiesMenu.addActionListener(event -> editSelectedTiesFromMenu(true));
@@ -175,6 +181,9 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	 */
 	public void reset() {
 		popupTargetNote = null;
+		altRangeAnchor = null;
+		rangeDragging = false;
+		applyAreaSelect();
 		selectNote(null);
 		if (editObserver != null) {
 			editObserver.notifyUpdateEditState();
@@ -187,6 +196,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	private boolean selectNote(MMLNoteEvent noteEvent, boolean multiSelect) {
 		if (noteEvent == null) {
+			clearSelectionRange();
 			selectedNote.clear();
 		} else if (!multiSelect) {
 			if (!selectedNote.contains(noteEvent)) {
@@ -593,7 +603,18 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void mousePressed(MouseEvent e) {
-		if (SwingUtilities.isRightMouseButton(e)) popupTargetNote = null;
+		if (SwingUtilities.isRightMouseButton(e)) {
+			popupTargetNote = null;
+			if (e.isAltDown() && editMode == EditMode.SELECT) {
+				altRangeAnchor = e.getPoint();
+				rangeDragging = false;
+				e.consume();
+				return;
+			}
+			if (!onExistNote(e.getPoint())) clearSelectionRange();
+		} else if (!e.isAltDown()) {
+			clearSelectionRange();
+		}
 		suppressTieClick = false;
 		if (e.isAltDown() && SwingUtilities.isLeftMouseButton(e) &&
 				(editMode == EditMode.SELECT || editMode == EditMode.SPLIT || editMode == EditMode.GLUE)) {
@@ -613,6 +634,25 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void mouseReleased(MouseEvent e) {
+		if (altRangeAnchor != null && SwingUtilities.isRightMouseButton(e)) {
+			updateAltRange(e.getPoint());
+			Point anchor = altRangeAnchor;
+			altRangeAnchor = null;
+			if (rangeDragging) {
+				applyAreaSelect();
+				// A rest in this part can still contain music on other tracks.
+				rangeDragging = false;
+			} else if (onExistNote(anchor)) {
+				selectNoteByPoint(anchor, 0);
+				showPopupMenu(anchor);
+			} else {
+				selectNote(null);
+			}
+			e.consume();
+			pianoRollView.repaint();
+			if (editObserver != null) editObserver.notifyUpdateEditState();
+			return;
+		}
 		if (tieGesture) {
 			tieGesture = false;
 			e.consume();
@@ -629,12 +669,46 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void mouseDragged(MouseEvent e) {
+		if (altRangeAnchor != null) {
+			updateAltRange(e.getPoint());
+			e.consume();
+			return;
+		}
 		if (tieGesture) {
 			e.consume();
 			return;
 		}
 		editMode.executeEvent(this, e);
 		pianoRollView.repaint();
+	}
+
+	private void clearSelectionRange() {
+		rangePart = null;
+		pianoRollView.setSelectionRange(null, 0, 0);
+	}
+
+	// Alt + right drag selects an interval at every pitch. Keep its limits
+	// separately so repeated pitch and volume filters use the original range.
+	private void updateAltRange(Point point) {
+		if (!rangeDragging && altRangeAnchor.distance(point) < 4) return;
+		rangeDragging = true;
+		int left = Math.max(0, Math.min(altRangeAnchor.x, point.x));
+		int right = Math.max(left + 1, Math.max(altRangeAnchor.x, point.x));
+		rangeStart = (int) pianoRollView.convertXtoTick(left);
+		rangeEnd = Math.max(rangeStart + 1, (int) pianoRollView.convertXtoTick(right));
+		rangePart = mmlManager.getActiveMMLPart();
+		selectedNote.clear();
+		if (rangePart != null) {
+			for (var note : rangePart.getMMLNoteEventList()) {
+				if (inRange(note)) selectedNote.add(note);
+			}
+		}
+		pianoRollView.setSelectionRange(rangePart, rangeStart, rangeEnd);
+		pianoRollView.repaint();
+	}
+
+	private boolean inRange(MMLNoteEvent note) {
+		return note.getTickOffset() < rangeEnd && note.getEndTick() > rangeStart;
 	}
 
 	@Override
@@ -1061,6 +1135,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void selectAll() {
+		clearSelectionRange();
 		MMLEventList editEventList = mmlManager.getActiveMMLPart();
 		if (editEventList != null) {
 			selectedNote.clear();
@@ -1070,6 +1145,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void selectPreviousAll() {
+		clearSelectionRange();
 		MMLEventList editEventList = mmlManager.getActiveMMLPart();
 		if (editEventList != null) {
 			selectedNote.clear();
@@ -1085,6 +1161,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 
 	@Override
 	public void selectAfterAll() {
+		clearSelectionRange();
 		MMLEventList editEventList = mmlManager.getActiveMMLPart();
 		if (editEventList != null) {
 			selectedNote.clear();
@@ -1113,7 +1190,7 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		int value = valueOf.applyAsInt(popupTargetNote);
 		selectedNote.clear();
 		for (MMLNoteEvent note : editEventList.getMMLNoteEventList()) {
-			if (valueOf.applyAsInt(note) == value) {
+			if ((rangePart != editEventList || inRange(note)) && valueOf.applyAsInt(note) == value) {
 				selectedNote.add(note);
 			}
 		}
@@ -1173,6 +1250,12 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	}
 
 	public record TickRange(int start, int end) {}
+
+	public TickRange timeSelection() {
+		return rangePart != null && rangePart == mmlManager.getActiveMMLPart() && rangeEnd > rangeStart
+				? new TickRange(rangeStart, rangeEnd) : null;
+	}
+
 	public TickRange selectedRange(MMLEventList from, MMLEventList to) {
 		if (selectedNote.size() == 0) {
 			return null;
@@ -1235,6 +1318,11 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 	}
 
 	private MMLNoteEvent popupTargetNote;
+
+	public int rhythmSourceTick() {
+		return popupTargetNote == null ? -1 : popupTargetNote.getTickOffset();
+	}
+
 	@Override
 	public void showPopupMenu(Point point) {
 		popupTargetNote = MabiDLS.getInstance().getSequencer().isRecording() ? null : pointToNote(point);

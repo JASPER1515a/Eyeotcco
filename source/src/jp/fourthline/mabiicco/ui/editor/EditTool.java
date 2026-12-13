@@ -41,6 +41,10 @@ public enum EditTool implements SettingButtonGroupIconItem {
 		this.viewName = AppResource.appText(resourceName);
 		this.icon = AppResource.getImageIcon(AppResource.appText(resourceName + ".icon"));
 
+		if (java.awt.GraphicsEnvironment.isHeadless()) {
+			this.cursor = Cursor.getDefaultCursor();
+			return;
+		}
 		var toolkit = Toolkit.getDefaultToolkit();
 		Dimension nativeSize = toolkit.getBestCursorSize(this.icon.getIconWidth(), this.icon.getIconHeight());
 		var point = !dir ? new Point(0, 0) : new Point(0, nativeSize.height-1);

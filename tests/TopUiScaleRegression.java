@@ -25,8 +25,10 @@ public final class TopUiScaleRegression {
 			try (var input = Files.newInputStream(home.resolve(".mabiicco.config"))) { saved.load(input); }
 			equal("P125", saved.getProperty("ui.top_ui_size"));
 		} finally {
-			Files.deleteIfExists(home.resolve(".mabiicco.config"));
-			Files.deleteIfExists(home);
+			// Some JREs create a font cache under the temporary user home.
+			try (var paths = Files.walk(home)) {
+				for (var path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+			}
 		}
 		System.out.println("Top UI size regression passed.");
 	}

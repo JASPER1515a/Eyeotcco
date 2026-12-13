@@ -18,7 +18,8 @@ import jp.fourthline.mabiicco.ui.SettingButtonGroupItem;
 public enum Laf implements SettingButtonGroupItem {
 	SYSTEM(UIManager.getSystemLookAndFeelClassName(), "ui.system", true),
 	LIGHT(FlatLightLaf.class.getCanonicalName(), "ui.light", true),
-	DARK(FlatDarkLaf.class.getCanonicalName(), "ui.dark", false);
+	DARK(FlatDarkLaf.class.getCanonicalName(), "ui.dark", false),
+	GRAY(FlatLightLaf.class.getCanonicalName(), "ui.gray", true);
 
 	private final String lafName;
 	private final String text;
@@ -34,7 +35,7 @@ public enum Laf implements SettingButtonGroupItem {
 		try {
 			UIManager.setLookAndFeel( lafName );
 			setUIFont();
-			jp.fourthline.mabiicco.tie.EyeotccoTheme.install(lightMode);
+			jp.fourthline.mabiicco.tie.EyeotccoTheme.install(lightMode, this == GRAY);
 		} catch (ClassNotFoundException | InstantiationException | IllegalAccessException
 				| UnsupportedLookAndFeelException e) {
 			e.printStackTrace();

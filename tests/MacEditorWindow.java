@@ -46,9 +46,9 @@ public final class MacEditorWindow {
             throw new AssertionError("The editor did not follow the Mac display language: " + language);
         }
         String expectedTitle = switch (language) {
-            case "ko" -> "1.5 베타";
-            case "ja" -> "1.5 ベータ";
-            default -> "1.5 Beta";
+            case "ko" -> "1.6.0 베타";
+            case "ja" -> "1.6.0 ベータ";
+            default -> "1.6.0 Beta";
         };
         if (!frame.getTitle().contains(expectedTitle) || frame.getJMenuBar().getMenuCount() == 0) {
             throw new AssertionError("Unexpected editor window: " + frame.getTitle());

@@ -96,7 +96,11 @@ public final class ExtendMessage extends ShortMessage {
 			}
 			// The native synth also owns direct keyboard-click notes, which are
 			// outside this receiver's cache. No synth is required for offline tests.
-			if (MabiDLS.getInstance().getSynthesizer() != null) MabiDLS.getInstance().allNoteOff();
+			// During a range loop the sequencer emits a stop for every wrap.
+			// The touched channels above cover all preview voices. Reinitializing
+			// every synth channel here would add a pause to each repetition.
+			MabiDLS dls = MabiDLS.getInstance();
+			if (!dls.isRangeLoopActive() && dls.getSynthesizer() != null) dls.allNoteOff();
 		}
 
 		private void sendReset(int command, int channel, int data1, int data2) {
@@ -141,6 +145,10 @@ public final class ExtendMessage extends ShortMessage {
 		@Override
 		public synchronized void send(MidiMessage message, long timeStamp) {
 			if (closed) return;
+			if (message instanceof RangePlayback.FirstPass attack) {
+				attack.play(this, timeStamp);
+				return;
+			}
 			if ((message instanceof ExtendMessage e)) {
 				int cmd = e.getCommand();
 				int ch = e.getChannel();
@@ -162,13 +170,16 @@ public final class ExtendMessage extends ShortMessage {
 				int cmd = e.getCommand();
 				int ch = e.getChannel();
 				int d = e.getData1();
-				if ( (cmd == ShortMessage.CONTROL_CHANGE) && (ch >= 0) && (d == 123) ) { // ch=0, all notes off
+				if ( (cmd == ShortMessage.CONTROL_CHANGE) && (ch == 0) && (d == 123) ) { // ch=0, all notes off
 					// シーケンサーの停止が遅い場合があるため、ch0へのallnoteOffで全chノートOFFする.
 					allStop();
 				}
 			}
 
-			if (!GraphicsEnvironment.isHeadless() && MabiDLS.getInstance().getSynthesizer() != null) {
+			// The monitor already refreshes every 100 ms. Keep Swing work off
+			// the sequencer thread during bursts of events at a loop boundary.
+			if (!GraphicsEnvironment.isHeadless() && !MabiDLS.getInstance().isRangeLoopActive()
+					&& MabiDLS.getInstance().getSynthesizer() != null) {
 				PolyphonyMonitor.getInstance().update();
 			}
 		}
