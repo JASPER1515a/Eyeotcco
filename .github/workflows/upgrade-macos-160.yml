@@ -1,0 +1,120 @@
+name: Verify public macOS upgrades from 1.5.5 to 1.6.0
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            old_sha: 8707f05ea7a36d64113f777bf7cb3850e46d0a80b8d511df64b949fa33665322
+          - runner: macos-15-intel
+            arch: x86_64
+            old_sha: 62fc718a73c8c92f447e278ec91afe981e143939a39776582e40bede88f58626
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      ARCH: ${{ matrix.arch }}
+      OLD_SHA: ${{ matrix.old_sha }}
+    steps:
+      - name: Exercise the original 1.5.5 updater against the live public release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          root=$(mktemp -d "$RUNNER_TEMP/Real Eyeotcco Upgrade.XXXXXX")
+          cd "$root"
+          mkdir 'Applications' 'user data'
+          origin=https://github.com/JASPER1515a/Eyeotcco/releases
+          curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 180 "$origin/download/v1.5.5/Eyeotcco-1.5.5-macOS-$ARCH.zip" -o old.zip
+          printf '%s  old.zip\n' "$OLD_SHA" | shasum -a 256 -c -
+          ditto -x -k old.zip initial
+          app="$root/Applications/Eyeotcco.app"
+          data="$root/user data"
+          mv initial/Eyeotcco-1.5.5-macOS/Eyeotcco.app "$app"
+          c="$app/Contents"
+          version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$c/Info.plist"; }
+          test "$(version)" = 1.5.5
+          codesign --verify --deep --strict "$app"
+          lipo "$c/runtime/bin/java" -verify_arch "$ARCH"
+          printf '%s  %s\n' 4c25ad387f6f7d18bb9a6775a091fa2eee32071cf25b967fd0946b5f88170e22 "$c/Resources/updater/MacUpdate.class" | shasum -a 256 -c -
+          cp "$c/Resources/updater/update-public.der" original-public.der
+          # Wait for GitHub's public latest redirect. The worker fetches its own copy.
+          url="$origin/latest/download/latest-macos-$ARCH.txt"
+          ready=no
+          for ((i=0; i<36; ++i)); do
+            if curl -q --proto '=https' --proto-redir '=https' -fsSL --max-time 10 --max-filesize 4096 "$url" -o public-feed.txt &&
+                test "$(sed -n '2p' public-feed.txt)" = 1.6.0; then
+              ready=yes
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = yes
+          test "$(sed -n '1p' public-feed.txt)" = "Eyeotcco/macos/$ARCH/stable/1"
+          mkdir -p "$data/user-data"
+          printf '%s\n' 'preserve this user preference marker' > "$data/user-data/keep"
+          marker=$(shasum -a 256 "$data/user-data/keep")
+          # Hold the same shared record lock as an open editor.
+          python3 - "$data" <<'PY' &
+          import fcntl, pathlib, sys, time
+          data = pathlib.Path(sys.argv[1])
+          with (data / "editors.lock").open("a+b") as lock:
+              fcntl.lockf(lock, fcntl.LOCK_SH)
+              (data / "reader-ready").touch()
+              deadline = time.monotonic() + 540
+              while not (data / "reader-quit").exists() and time.monotonic() < deadline:
+                  time.sleep(0.1)
+          PY
+          reader=$!
+          trap 'touch "$data/reader-quit"' EXIT
+          for ((i=0; i<100; ++i)); do [[ ! -e "$data/reader-ready" ]] || break; sleep 0.1; done
+          test -e "$data/reader-ready"
+          "$c/runtime/bin/java" -cp "$c/Resources/updater" MacUpdate --worker "$app" "$data" >worker.log 2>&1 &
+          worker=$!
+          status="$data/last-update.txt"
+          for ((i=0; i<360; ++i)); do
+            if [[ -f "$status" ]] && grep -Fq 'Downloaded 1.6.0; will install after all editor windows close.' "$status"; then break; fi
+            if ! kill -0 "$worker" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat "$status" worker.log || true
+          grep -Fq 'Downloaded 1.6.0; will install after all editor windows close.' "$status"
+          test "$(version)" = 1.5.5
+          # While waiting for the exclusive lock the worker retains the exact descriptor
+          # whose RSA signature it accepted with the original app's public key.
+          cmp public-feed.txt "$data/updates"/download-*/feed
+          downloaded="$data/updates/Eyeotcco-1.6.0-macOS-$ARCH.zip"
+          test -s "$downloaded"
+          test "$(stat -f '%z' "$downloaded")" = "$(sed -n '3p' public-feed.txt)"
+          downloaded_sha=$(shasum -a 256 "$downloaded" | cut -d' ' -f1)
+          test "$downloaded_sha" = "$(sed -n '4p' public-feed.txt)"
+          quarantine=$(xattr -p com.apple.quarantine "$downloaded")
+          test -n "$quarantine"
+          unzip -p "$downloaded" Eyeotcco-1.6.0-macOS/Eyeotcco.app/Contents/Resources/app/Eyeotcco.jar > expected.jar
+          unzip -p expected.jar META-INF/MANIFEST.MF | tr -d '\r' | grep -Fx 'Implementation-Version: 1.6.0'
+          unzip -p expected.jar eyeotcco/RELEASE.md > notes.md
+          grep -Fq '1.6.0' notes.md
+          test "$(version)" = 1.5.5
+          touch "$data/reader-quit"
+          wait "$reader"
+          wait "$worker"
+          cat "$status"
+          grep -Eq ' Installed 1\.6\.0$' "$status"
+          test "$(version)" = 1.6.0
+          test "$(plutil -extract CFBundleShortVersionString raw "$c/Info.plist")" = 1.6.0
+          test "$(plutil -extract CFBundleIdentifier raw "$c/Info.plist")" = io.github.jasper1515a.eyeotcco
+          codesign --verify --deep --strict "$app"
+          lipo "$c/runtime/bin/java" -verify_arch "$ARCH"
+          lipo "$c/MacOS/Eyeotcco" -verify_arch "$ARCH"
+          cmp expected.jar "$c/Resources/app/Eyeotcco.jar"
+          cmp original-public.der "$c/Resources/updater/update-public.der"
+          test "$(xattr -p com.apple.quarantine "$app")" = "$quarantine"
+          test ! -e "$downloaded"
+          test "$(shasum -a 256 "$data/user-data/keep")" = "$marker"
+          printf 'macOS %s upgraded from 1.5.5 to 1.6.0 after editor lock release. Verified signed feed, ZIP SHA-256 %s, code signature, installed editor, quarantine and preserved preferences.\n' "$ARCH" "$downloaded_sha" >> "$GITHUB_STEP_SUMMARY"

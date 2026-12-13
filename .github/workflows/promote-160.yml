@@ -1,0 +1,62 @@
+name: Activate verified 1.6.0 automatic updates
+on:
+  push:
+    branches: [main]
+    paths: ['packaging/feeds/1.6.0/latest*.txt']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eyeotcco-release-160
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the channel signature and all three exact payloads before enabling automatic updates
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          api="$repo/releases"
+          version=1.6.0
+          test "$(tr -d '\r\n' < VERSION)" = "$version"
+          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "$repo/commits/v$version" --jq .sha)" = 130dadecb98f6df8a8d3b374cd7a971d5c9dbe2d
+          test "$(sha256sum packaging/macos/update-public.der | cut -d' ' -f1)" = de97a09586732ab600fab3d0db57c2df784618cb85187eb46920a7aeee24c1dd
+          latest=$(gh api "$api/latest" --jq .tag_name)
+          [[ "$latest" == v1.5.5 || "$latest" == v1.6.0 ]]
+          feeds="packaging/feeds/$version"
+          info="$RUNNER_TEMP/release.json"
+          gh api "$api/tags/v$version" > "$info"
+          python3 packaging/verify_feeds.py "$info" "$feeds"
+          for name in latest.txt latest-macos-arm64.txt latest-macos-x86_64.txt; do
+            if ! jq -e --arg n "$name" '.assets[]|select(.name==$n)' "$info" > /dev/null; then
+              gh release upload "v$version" "$feeds/$name"
+            fi
+          done
+          gh api "$api/tags/v$version" > "$info"
+          python3 packaging/verify_feeds.py "$info" "$feeds" --uploaded
+          if [[ "$latest" == v1.5.5 ]]; then
+            test "$(gh api "$api/latest" --jq .tag_name)" = v1.5.5
+            gh release edit v1.6.0 --prerelease=false --latest
+          fi
+          gh api "$api/latest" > "$info"
+          jq -e '.tag_name=="v1.6.0" and (.draft|not) and (.prerelease|not)' "$info"
+          python3 packaging/verify_feeds.py "$info" "$feeds" --uploaded
+  windows:
+    needs: activate
+    uses: ./.github/workflows/upgrade-windows-160.yml
+  mac:
+    needs: activate
+    uses: ./.github/workflows/upgrade-macos-160.yml

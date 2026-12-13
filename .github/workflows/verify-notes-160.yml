@@ -1,0 +1,57 @@
+name: Check the published 1.6 update dialog
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-notes-160.yml']
+permissions:
+  contents: read
+jobs:
+  notes:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Open first-run, second-run and Help dialogs for all three languages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.6.0" > release.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          body = json.loads(Path('release.json').read_text())['body'].replace('\r','').strip()
+          assert body == Path('RELEASE.md').read_text().strip()
+          Path('public.md').write_text(body)
+          PY
+          pkg=Eyeotcco-1.6.0-macOS.zip
+          gh release download v1.6.0 -p "$pkg"
+          echo "18876216d4c0fd07019095230e5b81fa0dce4108be0f6d95fd6dcc436e1c3b29  $pkg" | sha256sum -c -
+          unzip -q "$pkg"
+          root=Eyeotcco-1.6.0-macOS/Eyeotcco.app/Contents/Resources/app
+          cp="$root/Eyeotcco.jar:$root/MabiIcco.jar:$root/lib/flatlaf/*:$root/lib/commons-compress/*"
+          javac --release 17 -encoding UTF-8 -cp "$cp" -d . tests/NotesWindow.java
+          for language in ko en ja; do
+            case "$language" in
+              ko) section=한국어 ;;
+              ja) section=日本語 ;;
+              en) section=English ;;
+            esac
+            mkdir "home-$language"
+            printf 'ui.language=%s\nui.seenRelease=1.5.5\n' "$language" > "home-$language/.mabiicco.config"
+            for phase in first second manual; do
+              timeout 40s xvfb-run -a java --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED \
+                --add-exports java.desktop/sun.swing=ALL-UNNAMED -Duser.home="$PWD/home-$language" \
+                -cp ".:$cp" NotesWindow public.md "$section" "$phase"
+            done
+          done
