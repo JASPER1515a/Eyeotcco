@@ -30,6 +30,8 @@ class MixedPlatformFeedTests(unittest.TestCase):
         cls.channel_key = feeds.public_key()
         cls.test_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         cls.win_package = item("1.6.1", "Eyeotcco-1.6.1-x64.msi", 123, "a" * 64)
+        cls.win_cabinet = item("1.6.1", feeds.WINDOWS_CABINET_NAME,
+                               feeds.WINDOWS_CABINET_BYTES, feeds.WINDOWS_CABINET_SHA256)
         body = b"Eyeotcco/x64/stable/1\n1.6.1\n123\n" + b"a" * 64 + b"\n"
         signature = cls.test_key.sign(body, padding.PKCS1v15(), hashes.SHA256())
         cls.win_feed = body + base64.b64encode(signature) + b"\n"
@@ -96,6 +98,35 @@ class MixedPlatformFeedTests(unittest.TestCase):
                      release("1.6.1", [self.win_package, self.win_package])):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 feeds.asset(data, "1.6.1", self.win_package["name"])
+
+    def test_exact_external_cabinet_is_accepted_separately(self):
+        data = release("1.6.1", [self.win_package, self.win_cabinet])
+        self.assertGreater(feeds.WINDOWS_CABINET_BYTES, feeds.LEGACY_LIMIT)
+        self.assertEqual(feeds.external_cabinet(data), self.win_cabinet)
+        # The special CAB check must not relax the shared MSI/descriptor limit.
+        with self.assertRaisesRegex(ValueError, "legacy 512MiB"):
+            feeds.asset(data, "1.6.1", feeds.WINDOWS_CABINET_NAME)
+
+    def test_missing_and_duplicate_external_cabinet_rejected(self):
+        for assets in ([self.win_package], [self.win_package, self.win_cabinet, self.win_cabinet]):
+            with self.subTest(assets=len(assets)), self.assertRaisesRegex(ValueError, "one external cabinet"):
+                feeds.external_cabinet(release("1.6.1", assets))
+
+    def test_external_cabinet_metadata_must_match_pins(self):
+        for key, value in (("name", "other.cab"), ("state", "new"),
+                           ("browser_download_url", self.win_cabinet["browser_download_url"].replace("https:", "http:")),
+                           ("browser_download_url", self.win_cabinet["browser_download_url"].replace("v1.6.1/", "v1.6.0/")),
+                           ("size", feeds.WINDOWS_CABINET_BYTES - 1),
+                           ("size", feeds.WINDOWS_CABINET_BYTES + 1),
+                           ("size", str(feeds.WINDOWS_CABINET_BYTES)),
+                           ("digest", "sha256:" + "0" * 64)):
+            data = release("1.6.1", [self.win_package, dict(self.win_cabinet, **{key: value})])
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                feeds.external_cabinet(data)
+
+    def test_full_verifier_requires_external_cabinet(self):
+        with self.assertRaisesRegex(ValueError, "one external cabinet"):
+            feeds.verify(release("1.6.1", [self.win_package]), self.mac_release, Path("not-read"))
 
     def test_mac_feeds_can_be_hosted_on_new_windows_release(self):
         for arch, raw in self.mac_raw.items():

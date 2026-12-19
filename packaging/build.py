@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import zipfile
+from cabinet import LEGACY_MSI_LIMIT
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "VERSION").read_text(encoding="ascii").strip()
@@ -240,7 +241,11 @@ def build(args):
         name = "Eyeotcco-" + VERSION + "-x64.msi"
         msi = work / name
         installer.build(stage, msi)
-        if args.signing_key:
+        automatic_eligible = msi.stat().st_size <= LEGACY_MSI_LIMIT
+        sign_descriptor = bool(args.signing_key) and automatic_eligible
+        if not automatic_eligible:
+            print("Full offline MSI exceeds 512 MiB; retain it and use external-media repack for automatic updates.")
+        if sign_descriptor:
             from publish import describe
             manifest = work / "latest.txt"
             manifest.write_bytes(describe(msi, args.signing_key))
@@ -248,14 +253,15 @@ def build(args):
         elif (args.output / "latest.txt").exists():
             raise ValueError("Choose a clean output folder for an unsigned build")
         shutil.copyfile(msi, args.output / name)
-        if args.signing_key:
+        if sign_descriptor:
             shutil.copyfile(manifest, args.output / manifest.name)
         (work / "build-result.json").write_text(json.dumps({"version": VERSION, "stage": str(stage),
             "artifact": str(args.output / name), "bytes": msi.stat().st_size, "sha256": digest(msi),
-            "editorSha256": digest(editor), "soundbanks": soundbanks, "signedDescriptor": bool(args.signing_key),
+            "editorSha256": digest(editor), "soundbanks": soundbanks, "signedDescriptor": sign_descriptor,
+            "automaticUpdateEligible": automatic_eligible, "legacyAutomaticUpdateLimit": LEGACY_MSI_LIMIT,
             "installed": False, "payloadFiles": len(files) + 1,
             "packagingHashes": {p: digest(ROOT / p) for p in ("packaging/build.py", "packaging/build_installer.py",
-                    "packaging/EyeotccoUpdate.cs", "packaging/Channel.cs", "packaging/soundbanks.json", "qa/WindowsUpdateProtocolFixture.cs")}},
+                    "packaging/EyeotccoUpdate.cs", "packaging/Channel.cs", "packaging/soundbanks.json", "packaging/cabinet.py", "qa/WindowsUpdateProtocolFixture.cs")}},
             indent=2), encoding="utf-8")
 
 

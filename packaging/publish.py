@@ -10,6 +10,10 @@ import _msi
 UPGRADE = "{38CF098F-1B91-48FD-B01D-3CD7303DF87F}"
 
 def describe(msi, key_path):
+    # Every currently deployed stable updater must accept the descriptor. Full
+    # offline installers may be larger, but cannot enter this automatic feed.
+    if msi.stat().st_size > 512 * 1024 * 1024:
+        raise ValueError("Automatic-update MSI exceeds the legacy 512 MiB limit; use external-media packaging")
     db = _msi.OpenDatabase(str(msi.resolve()), _msi.MSIDBOPEN_READONLY)
     def prop(name):
         view=db.OpenView("SELECT `Value` FROM `Property` WHERE `Property`='"+name+"'")

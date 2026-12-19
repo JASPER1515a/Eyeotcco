@@ -3,6 +3,8 @@
 Inputs are release JSON snapshots from GitHub and exact descriptor files. This
 does not fetch, sign, upload, install, or change a release. In particular, do not
 use CRLF-converted checkout copies of the existing signed macOS descriptors.
+The Windows MSI retains its legacy size limit; its separately pinned external
+CAB must also be fully published before the channel can be activated.
 """
 import argparse
 import base64
@@ -22,6 +24,9 @@ ORIGIN = "https://github.com/JASPER1515a/Eyeotcco/releases/download/"
 WINDOWS_VERSION = "1.6.1"
 MAC_VERSION = "1.6.0"
 LEGACY_LIMIT = 512 * 1024**2
+WINDOWS_CABINET_NAME = "Eyeotcco-1.6.1-payload.cab"
+WINDOWS_CABINET_BYTES = 584648416
+WINDOWS_CABINET_SHA256 = "7e8a501f25e5a3069d0e24be106398df5824c1d805868c2aab280618338bafc6"
 PUBLIC_KEY_SHA256 = "de97a09586732ab600fab3d0db57c2df784618cb85187eb46920a7aeee24c1dd"
 # Verified against the existing public v1.6.0 assets. These descriptors must be
 # copied byte-for-byte; their payloads continue to live under the v1.6.0 tag.
@@ -87,6 +92,22 @@ def asset(data, version, name):
     return item
 
 
+def external_cabinet(data):
+    """Validate only this exact CAB, without changing the ordinary asset cap."""
+    check_release(data, WINDOWS_VERSION)
+    found = [item for item in data["assets"] if item.get("name") == WINDOWS_CABINET_NAME]
+    require(len(found) == 1, "Expected one external cabinet: " + WINDOWS_CABINET_NAME)
+    item = found[0]
+    require(item.get("state") == "uploaded", "External cabinet is not fully uploaded")
+    require(item.get("browser_download_url") == ORIGIN + "v" + WINDOWS_VERSION + "/" + WINDOWS_CABINET_NAME,
+            "Unexpected external cabinet URL")
+    require(type(item.get("size")) is int and item["size"] == WINDOWS_CABINET_BYTES,
+            "External cabinet size differs from the pinned payload")
+    require(item.get("digest") == "sha256:" + WINDOWS_CABINET_SHA256,
+            "External cabinet digest differs from the pinned payload")
+    return item
+
+
 def verify_descriptor(raw, channel, version, package, key):
     require(0 < len(raw) <= 4096 and b"\r" not in raw,
             "Descriptor must contain exact signed LF bytes, not a CRLF checkout copy")
@@ -132,6 +153,7 @@ def verify_previous_mac_feed(raw, arch, mac_release, key):
 def verify(windows_release, mac_release, folder, uploaded=False, notes=None):
     check_release(windows_release, WINDOWS_VERSION)
     check_release(mac_release, MAC_VERSION)
+    cabinet = external_cabinet(windows_release)
     if notes is not None:
         # Compare to the explicitly supplied publication notes, not the old tag's
         # source notes: 1.6.1 is being repackaged without changing its editor JAR.
@@ -157,7 +179,9 @@ def verify(windows_release, mac_release, folder, uploaded=False, notes=None):
                          "package": package["browser_download_url"], "bytes": package["size"],
                          "digest": package["digest"]})
     return {"feedHostRelease": "v" + WINDOWS_VERSION, "uploadedDescriptorsVerified": uploaded,
-            "legacyLimitBytes": LEGACY_LIMIT, "targets": verified}
+            "legacyLimitBytes": LEGACY_LIMIT, "targets": verified,
+            "externalCabinet": {"name": cabinet["name"], "url": cabinet["browser_download_url"],
+                                "bytes": cabinet["size"], "digest": cabinet["digest"]}}
 
 
 if __name__ == "__main__":

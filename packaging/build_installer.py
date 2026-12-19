@@ -15,6 +15,7 @@ warnings.filterwarnings("ignore", category=DeprecationWarning, module="__main__"
 import msilib as m
 import msilib.schema as schema
 import msilib.sequence as sequences
+from cabinet import create_cabinet
 
 
 UPGRADE = "{38CF098F-1B91-48FD-B01D-3CD7303DF87F}"
@@ -314,7 +315,7 @@ def build(src, output):
             ("ExecuteAction",None,1300),("Done",None,-1),
             ("Aborted",None,-2),("Failed",None,-3)])
         cab = tmp/"payload.cab"
-        m.FCICreate(str(cab),cab_files)
+        create_cabinet(cab, cab_files)
         add("Media",[(1,len(cab_files),None,"#payload.cab",None,None)])
         m.add_stream(db,"payload.cab",str(cab))
         db.Commit()
