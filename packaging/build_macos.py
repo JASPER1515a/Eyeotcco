@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from build import RELEASE_SERIES, ROOT, VERSION, compile_editor, digest
+from build import RELEASE_SERIES, ROOT, VERSION, compile_editor, copy_soundbanks, digest
 
 MAC = ROOT / "packaging/macos"
 
@@ -86,6 +86,8 @@ def build(args):
         contents = package / "Eyeotcco.app/Contents"
         resources = contents / "Resources"
         resources.mkdir(parents=True)
+        # TieLauncher reads bundled banks from Resources, while app.path remains writable user data.
+        copy_soundbanks(args.soundpacks, resources)
         build_updater(args, resources)
         # The only JNA consumer is the upstream Windows command-line workaround.
         shutil.rmtree(app / "lib/jna")
@@ -99,7 +101,7 @@ def build(args):
         info = {"CFBundleExecutable": "Eyeotcco", "CFBundleName": "Eyeotcco",
                 "CFBundleIdentifier": "io.github.jasper1515a.eyeotcco", "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
-                "CFBundleGetInfoString": "Eyeotcco " + RELEASE_SERIES + " Beta",
+                "CFBundleGetInfoString": "Eyeotcco " + VERSION + " Beta",
                 "CFBundleIconFile": "Eyeotcco.icns", "CFBundleDevelopmentRegion": "en",
                 "CFBundleLocalizations": ["en", "ko", "ja"], "NSHighResolutionCapable": True}
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -108,7 +110,7 @@ def build(args):
             locale_dir.mkdir()
             name = "이엇꼬" if lang == "ko" else "Eyeotcco"
             (locale_dir / "InfoPlist.strings").write_text(
-                f'"CFBundleGetInfoString" = "{name} {RELEASE_SERIES} {label}";\n', encoding="utf-16")
+                f'"CFBundleGetInfoString" = "{name} {VERSION} {label}";\n', encoding="utf-16")
         shutil.copyfile(MAC / "README.md", package / "README.md")
         shutil.copytree(ROOT / "docs", package / "Documentation")
         shutil.copyfile(ROOT / "source/NOTICE", package / "Documentation/MabiIcco-NOTICE.txt")
@@ -147,13 +149,17 @@ def build(args):
                         entry.create_system = 3
                         mode = 0o755 if path == launcher else 0o644
                         entry.external_attr = (stat.S_IFREG | mode) << 16
-                        out.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED)
+                        entry.compress_type = zipfile.ZIP_DEFLATED
+                        with path.open("rb") as src, out.open(entry, "w") as dest:
+                            shutil.copyfileobj(src, dest, 1 << 20)
         print(output.resolve())
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, required=True, help="Verified base folder containing app/MabiIcco.jar")
+    parser.add_argument("--soundpacks", type=Path, required=True,
+                        help="Folder with Sorisomun_Complete.dls and Spirit/, verified against soundbanks.json")
     parser.add_argument("--compiler", type=Path, help="ECJ 3.42.0 JAR to compile Java sources")
     parser.add_argument("--editor-jar", type=Path, help="Reuse the editor JAR from this version's Windows build")
     parser.add_argument("--java", default="java")

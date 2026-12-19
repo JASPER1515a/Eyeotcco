@@ -1,8 +1,8 @@
-# 이엇꼬 1.6.1 Windows 베타
+# 이엇꼬 1.6.1 Windows · macOS 베타
 
 ## 한국어
 
-이엇꼬 1.6.1 Windows 베타
+이엇꼬 1.6.1 Windows · macOS 베타
 
 악보 편집과 내보내기
 
@@ -21,13 +21,13 @@
 업데이트 안내
 
 - Windows 1.4.0~1.6.0 설치판은 업데이트를 내려받은 뒤 모든 창을 닫으면 1.6.1을 설치합니다. 이미 1.6.1을 설치했다면 다시 설치할 필요가 없습니다.
-- 1.6.1부터는 새 버전이 있으면 악보를 열기 전에 업데이트할지 묻습니다. ‘확인’을 눌러야 다운로드와 설치가 시작됩니다. ‘취소’를 누르거나 창을 닫으면 복구할 악보와 실행 시 지정한 악보를 평소처럼 엽니다. 나중에 프로그램을 종료해도 업데이트는 설치되지 않습니다.
-- macOS에서는 자동 업데이트로 계속 1.6.0을 제공합니다.
+- Windows 1.6.1부터는 새 버전이 있으면 악보를 열기 전에 업데이트할지 묻습니다. ‘확인’을 눌러야 다운로드와 설치가 시작됩니다. ‘취소’를 누르거나 창을 닫으면 복구할 악보와 실행 시 지정한 악보를 평소처럼 엽니다. 나중에 프로그램을 종료해도 업데이트는 설치되지 않습니다.
+- Mac은 실행할 때 업데이트를 확인합니다. 다운로드가 끝나면 악보를 저장하고 ⌘Q로 이엇꼬를 완전히 종료하세요. 모든 편집기가 종료된 뒤 업데이트가 설치됩니다.
 
 기타 안내
 
-- 시작 메뉴에 새로 만드는 바로가기에는 프로그램 아이콘을 사용합니다. 이전에 고정한 바로가기에는 예전 아이콘이 남을 수 있습니다.
-- 코드 반주, 베이스, 스윙, 악보 이미지 가져오기와 곡 끝의 V0 무음 구간 재생도 계속 지원합니다.
+- Windows 시작 메뉴에 새로 만드는 바로가기에는 프로그램 아이콘을 사용합니다. 이전에 고정한 바로가기에는 예전 아이콘이 남을 수 있습니다.
+- 코드 반주, 베이스, 스윙과 곡 끝의 V0 무음 구간 재생도 계속 지원합니다. 악보 이미지 가져오기는 Windows에서만 사용할 수 있습니다.
 
 이엇꼬는 fourthline이 제작한 MabiIcco를 기반으로 한 비공식 파생 버전입니다.
 문의·버그 신고는 없는별에게 보내 주세요.
@@ -35,7 +35,7 @@ https://github.com/JASPER1515a/Eyeotcco/issues
 
 ## 日本語
 
-Eyeotcco 1.6.1 Windows ベータ版
+Eyeotcco 1.6.1 Windows・macOS ベータ版
 
 楽譜の編集と書き出し
 
@@ -54,13 +54,13 @@ Sorisomun Studio の音源パックと PC 版「マビノギ」用の Spirit 音
 更新について
 
 - Windows インストール版 1.4.0～1.6.0 では、更新ファイルのダウンロード後にすべてのウィンドウを閉じると 1.6.1 がインストールされます。すでに 1.6.1 をお使いの場合、再インストールは不要です。
-- 1.6.1 以降は、起動時に新しいバージョンが見つかると、楽譜を開く前に確認画面が表示されます。「確認」を押すとダウンロードとインストールが始まります。「キャンセル」を押すか確認画面を閉じると、復元対象の楽譜や起動時に指定した楽譜が通常どおり開きます。その後アプリを終了しても更新は実行されません。
-- macOS 版の自動更新では、引き続き 1.6.0 を配信します。
+- Windows 版 1.6.1 以降は、起動時に新しいバージョンが見つかると、楽譜を開く前に確認画面が表示されます。「確認」を押すとダウンロードとインストールが始まります。「キャンセル」を押すか確認画面を閉じると、復元対象の楽譜や起動時に指定した楽譜が通常どおり開きます。その後アプリを終了しても更新は実行されません。
+- macOS 版は起動時に更新を確認します。ダウンロードが終わったら楽譜を保存し、⌘Q ですべてのエディターを終了すると、更新が適用されます。
 
 その他
 
-- スタートメニューに新しく作成するショートカットにはアプリのアイコンを使います。以前にピン留めしたショートカットには古いアイコンが残る場合があります。
-- コード伴奏、ベース、スウィング、楽譜画像の取り込み、曲末の V0 による無音部分の再生も引き続き利用できます。
+- Windows のスタートメニューに新しく作成するショートカットにはアプリのアイコンを使います。以前にピン留めしたショートカットには古いアイコンが残る場合があります。
+- コード伴奏、ベース、スウィング、曲末の V0 による無音部分の再生も引き続き利用できます。楽譜画像の取り込みは Windows 版のみ対応しています。
 
 Eyeotcco は fourthline 氏が開発した MabiIcco を基にした非公式の派生版です。
 お問い合わせや不具合のご報告は GitHub の 없는별 までお寄せください。
@@ -68,7 +68,7 @@ https://github.com/JASPER1515a/Eyeotcco/issues
 
 ## English
 
-Eyeotcco 1.6.1 Windows beta
+Eyeotcco 1.6.1 beta for Windows and macOS
 
 Editing and export
 
@@ -87,13 +87,13 @@ The installer includes the “Sorisomun Studio” soundpack and the Spirit sound
 Updates
 
 - Windows versions 1.4.0 through 1.6.0 install the downloaded update when you close all Eyeotcco windows. If you already have 1.6.1, you don’t need to reinstall it.
-- Starting with 1.6.1, Eyeotcco checks for updates before opening your scores. If an update is available, select OK to download and install it. Select Cancel or close the prompt to open recovered scores and any files you specified at startup as usual. The update won’t install when you quit later.
-- Automatic updates on macOS continue to offer version 1.6.0.
+- Starting with 1.6.1 on Windows, Eyeotcco checks for updates before opening your scores. If an update is available, select OK to download and install it. Select Cancel or close the prompt to open recovered scores and any files you specified at startup as usual. The update won’t install when you quit later.
+- On macOS, Eyeotcco checks for updates at launch. Once the download finishes, save your scores and quit all instances with ⌘Q to install the update.
 
 Other details
 
-- New Start menu shortcuts use the app icon. Older pinned shortcuts may still show the previous icon.
-- Chord accompaniment, bass lines, swing, sheet music import and playback through silent V0 notes at the end of a score remain available.
+- New Windows Start menu shortcuts use the app icon. Older pinned shortcuts may still show the previous icon.
+- Chord accompaniment, bass lines, swing and playback through silent V0 notes at the end of a score remain available. Sheet music image import is available only on Windows.
 
 Eyeotcco is an unofficial derivative of MabiIcco, originally developed by fourthline.
 For questions and bug reports, contact 없는별 on GitHub.
