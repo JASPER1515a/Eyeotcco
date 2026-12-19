@@ -1,15 +1,18 @@
 ## 한국어
 
-**이엇꼬 1.6.1은 Windows x64용 베타입니다.** 이미 1.6.1을 설치하셨다면 다시 설치할 필요가 없습니다. 앱 안에 수동 설치가 필요하다는 안내가 남아 있어도 Windows 설치판에서는 자동 업데이트를 이용할 수 있습니다.
+**이엇꼬 1.6.1 베타를 Windows와 Mac에서 모두 사용할 수 있습니다.** Windows 1.6.1을 이미 설치하셨다면 다시 설치할 필요가 없습니다.
 
-[기본 설치 파일](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-x64.msi) · [오프라인 설치 파일](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-Offline-x64.msi) · [macOS 1.6.0](https://github.com/JASPER1515a/Eyeotcco/releases/tag/v1.6.0)
+**Windows x64**　[기본 설치 파일](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-x64.msi) · [오프라인 설치 파일](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-Offline-x64.msi)
+
+**Mac**　[Apple Silicon (M 시리즈)](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS-arm64.zip) · [Intel Mac](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS-x86_64.zip) · [공용 ZIP · Java 17 필요](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS.zip)
 
 ### 설치와 업데이트
 
-- **기본 설치**에서는 프로그램과 음원팩이 담긴 데이터 파일(약 585MB)을 자동으로 내려받아 검증합니다. CAB 파일을 따로 받을 필요가 없습니다. 인터넷 연결이 어려운 PC에서는 오프라인 설치 파일을 사용하세요.
+- **Windows 기본 설치**에서는 프로그램과 음원팩이 담긴 데이터 파일(약 585MB)을 자동으로 내려받아 검증합니다. CAB 파일을 따로 받을 필요가 없습니다. 인터넷 연결이 어려운 PC에서는 오프라인 설치 파일을 사용하세요.
 - **Windows 1.4.0~1.6.0 설치판**은 실행할 때 업데이트를 내려받습니다. 다운로드가 끝나면 악보를 저장하고 이엇꼬 창을 모두 닫아 주세요. 창이 모두 닫히면 1.6.1 설치가 시작됩니다.
-- **1.6.1부터**는 새 버전이 있으면 악보를 열기 전에 업데이트할지 묻습니다. ‘확인’을 눌러야 다운로드와 설치가 시작됩니다. ‘취소’를 누르거나 창을 닫으면 복구할 악보와 실행 시 지정한 악보를 평소처럼 엽니다. 나중에 프로그램을 종료해도 업데이트는 설치되지 않습니다.
-- macOS에서는 자동 업데이트로 계속 1.6.0을 제공합니다.
+- **Windows 1.6.1부터**는 새 버전이 있으면 악보를 열기 전에 업데이트할지 묻습니다. ‘확인’을 눌러야 다운로드와 설치가 시작됩니다. ‘취소’를 누르거나 창을 닫으면 복구할 악보와 실행 시 지정한 악보를 평소처럼 엽니다. 나중에 프로그램을 종료해도 업데이트는 설치되지 않습니다.
+- **Mac 1.5.5·1.6.0**은 실행할 때 자동으로 업데이트를 확인합니다. 다운로드가 끝나면 악보를 저장하고 **⌘Q**로 이엇꼬를 완전히 종료하세요. 다음 실행부터 1.6.1을 사용할 수 있습니다.
+- **Mac에 처음 설치하거나 1.5.2~1.5.4에서 업데이트할 때**는 Mac 칩에 맞는 ZIP을 내려받으세요. 이엇꼬를 완전히 종료하고 압축을 푼 뒤 `Eyeotcco.app`을 응용 프로그램 폴더로 옮겨 주세요. Apple Silicon용과 Intel용에는 Java 17이 포함됩니다. [Mac 설치 안내](https://github.com/JASPER1515a/Eyeotcco/blob/main/packaging/macos/README.md)
 
 ### 악보 편집과 내보내기
 
@@ -27,23 +30,26 @@
 
 ### 기타 안내
 
-- 시작 메뉴에 새로 만드는 바로가기에는 프로그램 아이콘을 사용합니다. 이전에 고정한 바로가기에는 예전 아이콘이 남을 수 있습니다.
-- 코드 반주, 베이스, 스윙, 악보 이미지 가져오기와 곡 끝의 V0 무음 구간 재생도 계속 지원합니다.
+- Windows 시작 메뉴에 새로 만드는 바로가기에는 프로그램 아이콘을 사용합니다. 이전에 고정한 바로가기에는 예전 아이콘이 남을 수 있습니다.
+- 코드 반주, 베이스, 스윙과 곡 끝의 V0 무음 구간 재생도 계속 지원합니다. 악보 이미지 가져오기는 Windows에서만 사용할 수 있습니다.
 
 이엇꼬는 `fourthline`이 제작한 `MabiIcco`를 기반으로 한 비공식 파생 버전입니다. 문의·버그 신고는 [없는별의 GitHub Issues](https://github.com/JASPER1515a/Eyeotcco/issues)로 보내 주세요.
 
 ## 日本語
 
-**Eyeotcco 1.6.1 は Windows x64 向けのベータ版です。** すでに 1.6.1 をお使いの場合、再インストールは不要です。アプリ内に手動インストールが必要と表示される場合も、Windows インストール版では自動更新を利用できます。
+**Eyeotcco 1.6.1 ベータ版は Windows と macOS に対応しています。** Windows 版 1.6.1 をすでにお使いの方は再インストール不要です。
 
-[通常版インストーラー](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-x64.msi) · [オフライン版インストーラー](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-Offline-x64.msi) · [macOS 1.6.0](https://github.com/JASPER1515a/Eyeotcco/releases/tag/v1.6.0)
+**Windows x64**　[通常版インストーラー](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-x64.msi) · [オフライン版インストーラー](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-Offline-x64.msi)
+
+**Mac**　[Apple Silicon（M シリーズ）](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS-arm64.zip) · [Intel Mac](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS-x86_64.zip) · [共通版 ZIP（要 Java 17）](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS.zip)
 
 ### インストールと更新
 
-- **通常版**はインストール中にアプリと音源のデータ（約 585 MB）をダウンロードし、検証します。CAB ファイルを別途ダウンロードする必要はありません。インターネットに接続できない PC では、オフライン版をお使いください。
+- **Windows 通常版**はインストール中にアプリと音源のデータ（約 585 MB）をダウンロードし、検証します。CAB ファイルを別途ダウンロードする必要はありません。インターネットに接続できない PC では、オフライン版をお使いください。
 - **Windows インストール版 1.4.0～1.6.0** では、起動時に更新ファイルをダウンロードします。ダウンロードが終わったら楽譜を保存し、Eyeotcco のウィンドウをすべて閉じてください。1.6.1 のインストールが始まります。
-- **1.6.1 以降**は、起動時に新しいバージョンが見つかると、楽譜を開く前に確認画面が表示されます。「確認」を押すとダウンロードとインストールが始まります。「キャンセル」を押すか確認画面を閉じると、復元対象の楽譜や起動時に指定した楽譜が通常どおり開きます。その後アプリを終了しても更新は実行されません。
-- macOS 版の自動更新では、引き続き 1.6.0 を配信します。
+- **Windows 版 1.6.1 以降**は、起動時に新しいバージョンが見つかると、楽譜を開く前に確認画面が表示されます。「確認」を押すとダウンロードとインストールが始まります。「キャンセル」を押すか確認画面を閉じると、復元対象の楽譜や起動時に指定した楽譜が通常どおり開きます。その後アプリを終了しても更新は実行されません。
+- **Mac 版 1.5.5・1.6.0** は起動時に更新を確認します。ダウンロードが完了したら楽譜を保存し、**⌘Q** で Eyeotcco を完全に終了してください。次回から 1.6.1 が起動します。
+- **Mac への新規インストールと 1.5.2～1.5.4 からの更新**には、お使いの Mac に合う ZIP を選んでください。Eyeotcco を終了して ZIP を展開し、`Eyeotcco.app` を「アプリケーション」に移動します。Apple Silicon 版と Intel 版には Java 17 が含まれています。[Mac 版のインストール方法](https://github.com/JASPER1515a/Eyeotcco/blob/main/packaging/macos/README.md)
 
 ### 楽譜の編集と書き出し
 
@@ -61,23 +67,26 @@
 
 ### その他
 
-- スタートメニューに新しく作成するショートカットにはアプリのアイコンを使います。以前にピン留めしたショートカットには古いアイコンが残る場合があります。
-- コード伴奏、ベース、スウィング、楽譜画像の取り込み、曲末の V0 による無音部分の再生も引き続き利用できます。
+- Windows のスタートメニューに新しく作成するショートカットにはアプリのアイコンを使います。以前にピン留めしたショートカットには古いアイコンが残る場合があります。
+- コード伴奏、ベース、スウィング、曲末の V0 による無音部分の再生も引き続き利用できます。楽譜画像の取り込みは Windows 版のみ対応しています。
 
 Eyeotcco は `fourthline` 氏が開発した `MabiIcco` を基にした非公式の派生版です。お問い合わせや不具合のご報告は [GitHub Issues](https://github.com/JASPER1515a/Eyeotcco/issues) で `없는별` までお寄せください。
 
 ## English
 
-**Eyeotcco 1.6.1 is a Windows x64 beta.** If you already have 1.6.1, you don’t need to reinstall it. Automatic updates are available for Windows installations even if the original in-app notes say a manual installation is required.
+**Eyeotcco 1.6.1 beta is available for Windows and macOS.** If you already have the Windows 1.6.1 release, you don’t need to reinstall it.
 
-[Standard installer](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-x64.msi) · [Offline installer](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-Offline-x64.msi) · [macOS 1.6.0](https://github.com/JASPER1515a/Eyeotcco/releases/tag/v1.6.0)
+**Windows x64**　[Standard installer](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-x64.msi) · [Offline installer](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-Offline-x64.msi)
+
+**Mac**　[Apple Silicon (M series)](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS-arm64.zip) · [Intel Mac](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS-x86_64.zip) · [Universal ZIP (requires Java 17)](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.1/Eyeotcco-1.6.1-macOS.zip)
 
 ### Installation and updates
 
-- The **standard installer** downloads and verifies the app and soundpacks (about 585 MB) during setup. You don’t need to download the CAB file separately. Use the offline installer if the PC has no internet connection.
+- The **standard Windows installer** downloads and verifies the app and soundpacks (about 585 MB) during setup. You don’t need to download the CAB file separately. Use the offline installer if the PC has no internet connection.
 - **Windows versions 1.4.0 through 1.6.0** download the update at startup. Once the download finishes, save your scores and close all Eyeotcco windows to start installing 1.6.1.
-- **Starting with 1.6.1**, Eyeotcco checks for updates before opening your scores. If an update is available, select OK to download and install it. Select Cancel or close the prompt to open recovered scores and any files you specified at startup as usual. The update won’t install when you quit later.
-- Automatic updates on macOS continue to offer version 1.6.0.
+- **Starting with 1.6.1 on Windows**, Eyeotcco checks for updates before opening your scores. If an update is available, select OK to download and install it. Select Cancel or close the prompt to open recovered scores and any files you specified at startup as usual. The update won’t install when you quit later.
+- **Mac versions 1.5.5 and 1.6.0** check for updates at startup. When the download finishes, save your scores and quit Eyeotcco completely with **⌘Q**. You’ll have 1.6.1 the next time you open the app.
+- **For a new Mac installation or an upgrade from 1.5.2–1.5.4**, download the ZIP for your Mac. Quit Eyeotcco, extract the ZIP and move `Eyeotcco.app` to Applications. Both the Apple Silicon and Intel builds include Java 17. [Mac installation guide](https://github.com/JASPER1515a/Eyeotcco/blob/main/packaging/macos/README.md)
 
 ### Editing and export
 
@@ -95,7 +104,7 @@ The installer includes the `Sorisomun Studio` soundpack and the `Spirit` soundpa
 
 ### Other details
 
-- New Start menu shortcuts use the app icon. Older pinned shortcuts may still show the previous icon.
-- Chord accompaniment, bass lines, swing, sheet music import and playback through silent V0 notes at the end of a score remain available.
+- New Windows Start menu shortcuts use the app icon. Older pinned shortcuts may still show the previous icon.
+- Chord accompaniment, bass lines, swing and playback through silent V0 notes at the end of a score remain available. Sheet music image import is available only on Windows.
 
 Eyeotcco is an unofficial derivative of `MabiIcco`, originally developed by `fourthline`. For questions and bug reports, contact `없는별` on [GitHub Issues](https://github.com/JASPER1515a/Eyeotcco/issues).
