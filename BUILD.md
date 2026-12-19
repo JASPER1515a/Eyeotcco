@@ -32,10 +32,17 @@ dist 폴더에 시험 ZIP이 생성됩니다. `--work-dir C:/builds/Eyeotcco-1.6
 macOS 공용 ZIP은 Intel과 Apple Silicon에서 해당 Mac에 설치된 Java 17을 사용합니다. 다음 명령은 Windows 또는 macOS에서 실행할 수 있습니다. 기본 배포 파일의 app 폴더에 있는 원본 JAR와 라이선스는 빌드 중 SHA-256으로 검증합니다.
 
 ```sh
-python3 packaging/build_macos.py --base /path/to/extracted/Eyeotcco --compiler /path/to/ecj-3.42.0.jar
+python3 packaging/build_macos.py --base /path/to/extracted/Eyeotcco --compiler /path/to/ecj-3.42.0.jar --soundpacks /path/to/soundpack
 ```
 
-Windows 설치본과 같은 편집기를 묶으려면 `--compiler` 대신 `--editor-jar /path/to/app/Eyeotcco.jar`를 지정하세요. Intel 또는 Apple Silicon Mac에서 Java 17 JDK 경로를 `--bundle-jdk`에 주면 해당 CPU용 런타임을 포함합니다. GitHub Actions의 **Verify macOS beta**를 수동 실행하면 두 CPU에서 각각 빌드하고 기본 음원 출력을 검사합니다.
+1.6.1의 `--soundpacks`에는 `Sorisomun_Complete.dls`와 `Spirit/` 폴더를 담은 디렉터리를 지정하세요. `packaging/soundbanks.json`에 기록된 여섯 파일을 검증한 후 앱 내부의 `Contents/Resources/soundpack`에 복사합니다. 사용자 설정과 별도로 설치한 음원은 앱 바깥의 기존 위치에 유지됩니다. `--editor-jar`는 해당 버전의 변경 안내까지 포함한 검증된 JAR가 있을 때 사용하세요. Mac에서 직접 빌드할 때는 Java 17 JDK 경로를 `--bundle-jdk`로 지정하면 해당 CPU용 런타임을 포함합니다.
+
+### macOS 1.6.1 검증과 추가 배포
+
+1. GitHub Actions의 `package-macos-161.yml`은 고정된 공개 배포 파일을 검증한 뒤 공용 ZIP을 만듭니다. Apple Silicon과 Intel 환경에서 각각 1.6.0의 실행 파일과 런타임을 재사용합니다. 앱 서명, 이전 업데이터의 ZIP 검사, 음원 6개와 실제 재생을 확인합니다.
+2. 성공한 작업의 번호, 커밋과 ZIP 3개의 SHA-256을 `packaging/feeds/1.6.1/mac-build.json`에 기록합니다. `publish-macos-161.yml`은 해당 작업의 산출물을 다시 검증해 기존 v1.6.1 릴리스에 추가합니다. 이 단계에서는 자동 업데이트 대상을 바꾸지 않습니다.
+3. 검증한 Apple Silicon용과 Intel용 ZIP에 대해 기존 배포 키로 로컬에서만 서명합니다. 서명된 `latest-macos-arm64.txt`와 `latest-macos-x86_64.txt`를 같은 폴더에 LF 형식으로 함께 반영합니다. 게시 작업은 두 서명과 배포 파일의 일치 여부, 기존 Windows 파일의 무결성을 확인한 뒤 Mac 자동 업데이트를 활성화하고 안내문과 해시 목록을 갱신합니다.
+4. `upgrade-macos-161.yml`은 두 기종에서 1.6.0의 업데이터로 실제 공개 파일을 설치해 편집기 종료 대기, 앱 교체, 설정과 악보 보존을 확인합니다.
 
 ## Windows 1.6.1 공개 배포
 

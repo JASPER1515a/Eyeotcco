@@ -1,0 +1,9 @@
+{
+  "run_id": 50534043660,
+  "commit": "0d211e7c74cb66d4f0b7e70dabc5f6bf9f24d415",
+  "sha256": {
+    "Eyeotcco-1.6.1-macOS.zip": "397914ed27300150c8963b67c1ff20b2241651788096f532ebec5e1ecacb65f1",
+    "Eyeotcco-1.6.1-macOS-arm64.zip": "3419c424f101a4d7b6fe47ed0d0ef24c5fc6b54768edcedf4ca698221e11074e",
+    "Eyeotcco-1.6.1-macOS-x86_64.zip": "de504bae9c359270c491a5b0af7894ba29983a0d0c64409a13323e077f501457"
+  }
+}

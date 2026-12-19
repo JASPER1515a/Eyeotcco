@@ -1,0 +1,86 @@
+name: Publish verified macOS add-on for Eyeotcco 1.6.1
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packaging/feeds/1.6.1/mac-build.json'
+      - 'packaging/feeds/1.6.1/latest-macos-*.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: eyeotcco-macos-161
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      activated: ${{ steps.release.outputs.activated }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the package build and run the publication tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        id: source
+        run: |
+          set -euo pipefail
+          manifest=packaging/feeds/1.6.1/mac-build.json
+          run=$(jq -er '.run_id | select(type == "number")' "$manifest")
+          commit=$(jq -er '.commit' "$manifest")
+          [[ "$run" =~ ^[0-9]+$ && "$commit" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "$RUNNER_TEMP/source.json"
+          jq -e --arg commit "$commit" --arg repo "$GITHUB_REPOSITORY" '
+            .head_sha == $commit and .head_branch == "main" and .head_repository.full_name == $repo
+            and .path == ".github/workflows/package-macos-161.yml" and .conclusion == "success"
+            and (.event == "push" or .event == "workflow_dispatch")
+          ' "$RUNNER_TEMP/source.json"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          python3 -c 'import cryptography' || python3 -m pip install cryptography
+          python3 -B -m unittest discover -s tests -p 'test_*161.py'
+          if [[ -e packaging/feeds/1.6.1/latest-macos-arm64.txt || -e packaging/feeds/1.6.1/latest-macos-x86_64.txt ]]; then
+            echo 'mode=activate' >> "$GITHUB_OUTPUT"
+          else
+            echo 'mode=stage' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: steps.source.outputs.mode == 'stage'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          pattern: Eyeotcco-1.6.1-macOS*
+          path: packages
+          merge-multiple: true
+      - name: Add Mac ZIPs or activate the signed Mac update files
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ steps.source.outputs.mode }}
+        run: |
+          set -euo pipefail
+          feeds=packaging/feeds/1.6.1
+          if [[ "$MODE" == stage ]]; then
+            jq -r '.sha256 | to_entries[] | "\(.value)  \(.key)"' "$feeds/mac-build.json" > "$RUNNER_TEMP/packages.sha256"
+            test "$(wc -l < "$RUNNER_TEMP/packages.sha256")" -eq 3
+            (cd packages && sha256sum -c "$RUNNER_TEMP/packages.sha256")
+            python3 -B packaging/publish_macos_161.py stage packages
+          elif [[ "$MODE" == activate ]]; then
+            python3 -B packaging/publish_macos_161.py activate "$feeds" --notes packaging/RELEASE-1.6.1-auto.md
+            echo 'activated=true' >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
+  verify:
+    needs: publish
+    if: needs.publish.outputs.activated == 'true'
+    uses: ./.github/workflows/upgrade-macos-161.yml
