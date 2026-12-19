@@ -1,7 +1,9 @@
 import java.awt.*;
 import java.nio.file.*;
+import java.util.regex.Pattern;
 import javax.swing.*;
 import jp.fourthline.mabiicco.AppLanguage;
+import jp.fourthline.mabiicco.tie.EyeotccoBrand;
 import jp.fourthline.mabiicco.ui.ReleaseNotes;
 
 /** Probe the actual modal release dialog, with a separate JVM for each launch. */
@@ -16,8 +18,14 @@ public final class NotesWindow {
     }
     public static void main(String[] args) throws Exception {
         AppLanguage.initialize(Path.of(System.getProperty("user.home"), ".mabiicco.config"));
-        String expected = Files.readString(Path.of(args[0])).replace("\r", "")
-                .split("## " + args[1] + "\n", 2)[1].split("\n## ", 2)[0].strip();
+        String notes = Files.readString(Path.of(args[0])).replace("\r", "");
+        String version = ReleaseNotes.class.getPackage().getImplementationVersion();
+        // A series heading can include the full version in parentheses, e.g. 1.6 Beta (1.6.0).
+        var headingVersion = Pattern.compile("\\b\\d+\\.\\d+\\.\\d+\\b").matcher(notes.lines().findFirst().orElse(""));
+        if (!headingVersion.find() || !headingVersion.group().equals(version))
+            throw new AssertionError("Release heading does not match packaged version " + version);
+        String expectedTitle = EyeotccoBrand.TITLE + " " + version + " · " + ReleaseNotes.TITLE;
+        String expected = notes.split("## " + args[1] + "\n", 2)[1].split("\n## ", 2)[0].strip();
         SwingUtilities.invokeAndWait(() -> {
             JFrame frame = new JFrame();
             frame.setSize(1060, 710);
@@ -28,7 +36,7 @@ public final class NotesWindow {
                     if (w instanceof JDialog d && d.isShowing()) {
                         JTextArea text = find(d);
                         if (text == null || !text.getText().equals(expected) || text.isEditable()
-                                || !d.getTitle().contains("1.6.0")) {
+                                || !expectedTitle.equals(d.getTitle())) {
                             System.err.println("Unexpected release notes UI in " + d.getTitle());
                             System.exit(2);
                         }
