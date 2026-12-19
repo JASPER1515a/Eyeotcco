@@ -281,6 +281,14 @@ public final class ScorebookCutBar extends JComponent {
     private static Color color(String name, Color fallback) {
         Color value = UIManager.getColor(name); return value == null ? fallback : value;
     }
+    private static Color accentColor() {
+        Color background = UIManager.getColor("Panel.background");
+        boolean dark = background != null
+                && background.getRed() * 299 + background.getGreen() * 587 + background.getBlue() * 114 < 128000;
+        return dark ? new Color(109, 209, 222) : ACCENT;
+    }
+    private static Color invalidColor() { return color("Eyeotcco.warning", INVALID); }
+    private static Color overLimitColor() { return color("Eyeotcco.error", OVER_LIMIT); }
     private static Color mix(Color a, Color b, double amount) {
         return new Color((int)(a.getRed() * (1 - amount) + b.getRed() * amount),
                 (int)(a.getGreen() * (1 - amount) + b.getGreen() * amount),
@@ -301,7 +309,7 @@ public final class ScorebookCutBar extends JComponent {
             for (int page = 0; page + 1 < boundaries.size(); page++) {
                 int left = piano.convertTicktoX(boundaries.get(page)), right = piano.convertTicktoX(boundaries.get(page + 1));
                 if (right < clip.x || left > clip.x + clip.width) continue;
-                g.setColor(mix(background, ACCENT, (page & 1) == 0 ? .12 : .055));
+                g.setColor(mix(background, accentColor(), (page & 1) == 0 ? .12 : .055));
                 g.fillRect(left, 1, Math.max(1, right - left), getHeight() - 2);
                 int textX = Math.max(left + 9, clip.x + 9);
                 Graphics2D segmentGraphics = (Graphics2D)g.create();
@@ -364,7 +372,7 @@ public final class ScorebookCutBar extends JComponent {
         SegmentCharacters segment = charactersAt(start, end);
         if (segment == null) { drawFitted(g, text("Counting characters…", "글자 수 계산 중…", "文字数を計算中…"), x, baseline, width); return; }
         if (segment.error() != null && !segment.error().isBlank()) {
-            g.setColor(INVALID); drawFitted(g, text("Count unavailable · check position", "계산 불가 · 위치 확인", "計算不可・位置を確認"), x, baseline, width); return;
+            g.setColor(invalidColor()); drawFitted(g, text("Count unavailable · check position", "계산 불가 · 위치 확인", "計算不可・位置を確認"), x, baseline, width); return;
         }
         if (segment.tracks().isEmpty()) { drawFitted(g, text("No tracks selected", "선택한 트랙 없음", "選択されているトラックはありません"), x, baseline, width); return; }
         int columnWidth = countColumnWidth(g.getFontMetrics(), segment);
@@ -382,7 +390,7 @@ public final class ScorebookCutBar extends JComponent {
             if (columnsFit) {
                 drawFitted(g, trackLabel(track), x, rowBaseline, nameWidth - 10);
                 for (int part = 0; part < 3; part++) {
-                    g.setColor(partExceedsLimit(track, part) ? OVER_LIMIT : foreground);
+                    g.setColor(partExceedsLimit(track, part) ? overLimitColor() : foreground);
                     g.drawString(partCharactersText(track, part), x + nameWidth + part * columnWidth, rowBaseline);
                 }
             } else {
@@ -432,7 +440,7 @@ public final class ScorebookCutBar extends JComponent {
             for (int part = 0; part < 3; part++) {
                 text.append("<td>&nbsp;&nbsp;");
                 boolean over = partExceedsLimit(track, part);
-                if (over) text.append("<font color='#c43735'>");
+                if (over) text.append("<font color='#").append(String.format(Locale.ROOT, "%06x", overLimitColor().getRGB() & 0xffffff)).append("'>");
                 text.append(partCharactersText(track, part));
                 if (over) text.append("</font>");
                 text.append("</td>");
@@ -453,20 +461,21 @@ public final class ScorebookCutBar extends JComponent {
     private void paintRange(Graphics2D g, int height, float opacity) {
         if (!hasSelectionRange()) return;
         int left = piano.convertTicktoX(rangeStart), right = piano.convertTicktoX(rangeEnd);
-        g.setColor(new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), Math.round(opacity * 255)));
+        Color accent = accentColor();
+        g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), Math.round(opacity * 255)));
         g.fillRect(left, 0, Math.max(1, right - left), height);
     }
     private void paintLines(Graphics2D g, int height, boolean header) {
         int total = total();
         for (int tick : cuts) {
             if (pressed && dragged && pressedCut != null && pressedCut == tick) continue;
-            Color color = tick <= 0 || tick >= total ? INVALID : ACCENT;
+            Color color = tick <= 0 || tick >= total ? invalidColor() : accentColor();
             drawLine(g, tick, height, header, color, tick == selectedTick);
         }
-        if (pressed && dragged && pressedCut != null) drawLine(g, dragTick, height, header, ACCENT, true);
+        if (pressed && dragged && pressedCut != null) drawLine(g, dragTick, height, header, accentColor(), true);
         if (pressed && dragged && pressedCut == null) {
-            drawLine(g, rangeStart, height, header, ACCENT, true);
-            drawLine(g, rangeEnd, height, header, ACCENT, true);
+            drawLine(g, rangeStart, height, header, accentColor(), true);
+            drawLine(g, rangeEnd, height, header, accentColor(), true);
         }
     }
     private void drawLine(Graphics2D g, int tick, int height, boolean header, Color color, boolean selected) {

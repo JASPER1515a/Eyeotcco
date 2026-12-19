@@ -41,12 +41,12 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 	// オクターブ変化量
 	private final int octDelta;
 
-	private final Color borderColor = new Color(0.3f, 0.3f, 0.3f);
-	private final Color octaveBorderColor = new Color(0.3f, 0.3f, 0.6f);
+	private final ColorSet borderColor = ColorSet.create(new Color(0.3f, 0.3f, 0.3f), new Color(0x36434C));
+	private final ColorSet octaveBorderColor = ColorSet.create(new Color(0.3f, 0.3f, 0.6f), new Color(0xADCBE0));
 
-	private final ColorSet whiteKeyColor = ColorSet.create(Color.WHITE, Color.LIGHT_GRAY);
-	private final ColorSet blackKeyColor = ColorSet.create(Color.BLACK);
-	private final ColorSet backgroundColor = ColorSet.create(Color.LIGHT_GRAY, Color.DARK_GRAY);
+	private final ColorSet whiteKeyColor = ColorSet.create(Color.WHITE, new Color(0xB9C4C9));
+	private final ColorSet blackKeyColor = ColorSet.create(Color.BLACK, new Color(0x171D22));
+	private final ColorSet backgroundColor = ColorSet.create(Color.LIGHT_GRAY, new Color(0x252D32));
 
 	/**
 	 * Create the panel.
@@ -154,7 +154,7 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 		int yLimit = pianoRollView.getTotalHeight();
 
 		// ド～シのしろ鍵盤
-		g.setColor(borderColor);
+		g.setColor(borderColor.get());
 
 		int startY = octHeight * pos;
 		for (int i = 0; i < 7; i++) {
@@ -181,12 +181,12 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 			g.setColor(blackKeyColor.get());
 			g.fillRect(0, y, 20, height);
 
-			g.setColor(borderColor);
+			g.setColor(borderColor.get());
 			g.drawRect(0, y, 20, height);
 		}
 
 		// グリッド
-		g.setColor(octaveBorderColor);
+		g.setColor(octaveBorderColor.get());
 		g.drawLine(40, startY, HEADER_WIDTH, startY);
 
 		// オクターブ
@@ -214,11 +214,11 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 			for (int i = 0; i < totalHeight; i += height) {
 				int note = pianoRollView.convertY2Note(i);
 				if (!relativeInst.isValid(note)) {
-					g.setColor(Color.RED);
+					g.setColor(ColorSet.isDark() ? new Color(0xFF9292) : Color.RED);
 				} else if (overlapMode.isOverlap(relativeInst, note)) {
-					g.setColor(Color.BLUE);
+					g.setColor(ColorSet.isDark() ? new Color(0x8ABEF0) : Color.BLUE);
 				} else {
-					g.setColor(Color.GREEN);
+					g.setColor(ColorSet.isDark() ? new Color(0x8AD0B6) : Color.GREEN);
 				}
 				g.drawLine(x, i, x, i+height);
 			}

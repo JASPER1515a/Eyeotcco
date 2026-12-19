@@ -95,13 +95,15 @@ public final class PolyphonyMonitor {
 					g2.drawString(Integer.toString(i), x-2, 12);
 				}
 
-				g2.setColor(new Color(0, 128, 0));
+				Color accent = javax.swing.UIManager.getColor("Eyeotcco.accent");
+				g2.setColor(accent != null ? accent : getForeground());
 				for (int i = 1; i <= value; i++) {
 					int x = x(i);
 					g2.fillRect(x, 24, BAR_W / 2, M_HEIGHT-24);
 				}
 
-				g2.setColor(Color.RED);
+				Color error = javax.swing.UIManager.getColor("Eyeotcco.error");
+				g2.setColor(error != null ? error : getForeground());
 				if (max > 0) {
 					int x = x(max);
 					g2.fillRect(x, 24, 1, M_HEIGHT-24);

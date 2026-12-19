@@ -4,12 +4,22 @@
 
 package jp.fourthline.mabiicco.ui;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JPanel;
 import javax.swing.JLabel;
 import javax.swing.JToggleButton;
 import javax.swing.JToolBar;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.BorderFactory;
+import javax.swing.JScrollPane;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.JCheckBox;
+import javax.swing.DefaultComboBoxModel;
 
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -17,15 +27,22 @@ import java.awt.FlowLayout;
 import java.awt.GridBagLayout;
 import java.awt.GridBagConstraints;
 import java.awt.Insets;
+import java.awt.Component;
+import java.awt.Frame;
+import java.awt.event.HierarchyEvent;
 
 import javax.swing.JTextField;
 import javax.swing.JComboBox;
 
 import jp.fourthline.mabiicco.ActionDispatcher;
 import jp.fourthline.mabiicco.AppResource;
+import jp.fourthline.mabiicco.MabiIccoProperties;
 import jp.fourthline.mabiicco.midi.InstClass;
 import jp.fourthline.mabiicco.midi.InstType;
 import jp.fourthline.mabiicco.midi.MabiDLS;
+import jp.fourthline.mabiicco.ui.editor.ChordDialog;
+import jp.fourthline.mabiicco.ui.editor.SwingDialog;
+import jp.fourthline.mabiicco.ui.editor.TempoAutomationDialog;
 import jp.fourthline.mmlTools.MMLTrack;
 
 import java.awt.Font;
@@ -67,13 +84,46 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 	private boolean disableAction = false;
 
 	private final JPanel mmlTextPanel = new JPanel();
+	private final JPanel northPanel = new JPanel(new BorderLayout());
+	private final JPanel northLPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+	private final JPanel northRPanel = new JPanel();
+	private final JPanel compactContent = new JPanel(new BorderLayout());
+	private final JPanel compactCards = new JPanel();
+	private final JScrollPane compactScroll = new JScrollPane(compactContent,
+			JScrollPane.VERTICAL_SCROLLBAR_NEVER, JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED) {
+		private static final long serialVersionUID = 1L;
+		@Override public Dimension getPreferredSize() {
+			Dimension preferred = super.getPreferredSize();
+			// Reserve the small scrollbar before it appears so narrow windows do not clip the cards.
+			preferred.height = compactContent.getPreferredSize().height + getHorizontalScrollBar().getPreferredSize().height;
+			return preferred;
+		}
+	};
+	private final PartSummaryCard[] summaryCards = new PartSummaryCard[MMLPART_NAME.length];
+	private final JButton[] quickActions = new JButton[3];
+	private final JButton panelSettings = new JButton(text("Panel settings", "패널 설정", "パネル設定"));
+	private final JPanel layoutDock = new JPanel(new GridBagLayout());
+	private final JButton layoutToggle = new JButton();
+	private final JCheckBox pcEditing = new JCheckBox(text("Edit PC Mabinogi scores", "PC판 마비노기 악보 편집", "PC版マビノギの楽譜を編集"));
+	private final Map<Component, Font> originalHeaderFonts = new HashMap<>();
+	private final Map<Component, Dimension> originalHeaderSizes = new HashMap<>();
+	private final Timer countDelay = new Timer(180, e -> requestMobileCounts());
+	private boolean compactMode;
+	private boolean partsVisible = true;
+	private long countGeneration;
+	private static final String COUNT_SCOPE = text(
+			"Current instrument mobile export · N commands enabled · 3 parts. Scorebook / six-part export can differ. Double-click to edit MML.",
+			"현재 악기 모바일 내보내기 기준 · N 명령 허용 · 3파트. 악보집 / 6파트 내보내기는 배치에 따라 달라질 수 있습니다. 더블클릭: MML 편집",
+			"現在の楽器のモバイル出力基準・Nコマンド許可・3パート。楽譜集／6パート出力とは異なる場合があります。ダブルクリックでMML編集。");
 
 	public void setVisibleMMLTextPanel(boolean b) {
-		if (b) {
-			add(mmlTextPanel, BorderLayout.CENTER);
-		} else {
-			remove(mmlTextPanel);
-		}
+		partsVisible = b;
+		if (compactMode) compactCards.setVisible(b);
+		else if (b) add(mmlTextPanel, BorderLayout.CENTER);
+		else remove(mmlTextPanel);
+		if (partButton != null) updateLayoutDock();
+		revalidate();
+		repaint();
 	}
 
 	/**
@@ -81,14 +131,6 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 	 */
 	private MMLTrackView() {
 		setLayout(new BorderLayout());
-
-		JPanel northPanel = new JPanel();
-		northPanel.setLayout(new BorderLayout());
-
-		JPanel northLPanel = new JPanel();
-		northLPanel.setLayout(new FlowLayout(FlowLayout.LEFT));
-
-		JPanel northRPanel = new JPanel();
 
 		northPanel.add(northLPanel, BorderLayout.WEST);
 		northPanel.add(northRPanel, BorderLayout.EAST);
@@ -106,8 +148,8 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 		gridBagLayout.rowWeights = new double[]{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Double.MIN_VALUE};
 		mmlTextPanel.setLayout(gridBagLayout);
 
-		comboBox = new JComboBox<>( MabiDLS.getInstance().getAvailableInstByInstType(InstType.MAIN_INST_LIST) );
-		songComboBox = new JComboBox<>( MabiDLS.getInstance().getAvailableInstByInstType(InstType.SUB_INST_LIST) );
+		comboBox = new JComboBox<>( MabiDLS.getInstance().getEditorInstByInstType(InstType.MAIN_INST_LIST) );
+		songComboBox = new JComboBox<>( MabiDLS.getInstance().getEditorInstByInstType(InstType.SUB_INST_LIST) );
 		songComboBox.addItem(noUseSongEx);
 		songComboBox.addItem(excludeSongPart);
 		songComboBox.setSelectedItem(noUseSongEx);
@@ -151,6 +193,255 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 
 		// 一番上のパートが初期の選択パート.
 		partButton[0].setSelected(true);
+		initializeCompactPanel();
+	}
+
+	private void initializeCompactPanel() {
+		compactCards.setLayout(new BoxLayout(compactCards, BoxLayout.X_AXIS));
+		compactCards.setBorder(BorderFactory.createEmptyBorder(2, 8, 7, 8));
+		compactScroll.setBorder(BorderFactory.createEmptyBorder());
+		compactScroll.setName("eyeotcco.trackPanel.scroll");
+		compactScroll.setMinimumSize(new Dimension(0, 0));
+		compactScroll.getHorizontalScrollBar().setUnitIncrement(32);
+		compactScroll.getHorizontalScrollBar().setPreferredSize(new Dimension(48, 10));
+		compactContent.add(compactCards, BorderLayout.CENTER);
+		for (int i = 0; i < summaryCards.length; i++) {
+			final int part = i;
+			PartSummaryCard card = new PartSummaryCard(MMLPART_NAME[i]);
+			card.setName("eyeotcco.part." + i);
+			card.setToolTipText(i < 3 ? COUNT_SCOPE : text("Double-click to edit the song MML", "더블클릭: 노래 MML 편집", "ダブルクリックで歌MML編集"));
+			card.addActionListener(e -> { partButton[part].doClick(0); syncSummarySelection(); });
+			card.addMouseListener(new MouseAdapter() {
+				@Override public void mouseClicked(MouseEvent e) {
+					if (e.getClickCount() == 2 && card.isEnabled())
+						ActionDispatcher.getInstance().doAction(card, ActionDispatcher.MML_TEXT_EDIT);
+				}
+			});
+			partButton[i].addItemListener(e -> syncSummarySelection());
+			summaryCards[i] = card;
+			compactCards.add(card);
+			compactCards.add(Box.createHorizontalStrut(8));
+		}
+		summaryCards[3].song();
+		String[] names = {text("Accompaniment", "반주 생성", "伴奏生成"),
+				text("Tempo automation", "템포 오토메이션", "テンポオートメーション"),
+				text("Apply swing", "스윙 적용", "スウィング適用")};
+		for (int i = 0; i < quickActions.length; i++) {
+			final int action = i;
+			JButton button = new JButton(names[i]);
+			button.setName("eyeotcco.trackAction." + i);
+			button.setFocusable(false);
+			button.setFocusPainted(false);
+			button.putClientProperty("FlatLaf.style", "arc: 8");
+			button.addActionListener(e -> runQuickAction(action));
+			quickActions[i] = button;
+			compactCards.add(button);
+			if (i < quickActions.length - 1) compactCards.add(Box.createHorizontalStrut(8));
+		}
+		compactCards.add(Box.createHorizontalGlue());
+		panelSettings.setFocusable(false);
+		panelSettings.setName("eyeotcco.trackPanel.settings");
+		panelSettings.setToolTipText(TrackPanelSettingsDialog.TITLE);
+		panelSettings.addActionListener(e -> TrackPanelSettingsDialog.show(this));
+		layoutToggle.setName("eyeotcco.trackPanel.toggle");
+		layoutToggle.setFocusable(false);
+		layoutToggle.setMargin(new Insets(6, 8, 6, 8));
+		layoutToggle.addActionListener(e -> {
+			MabiIccoProperties.getInstance().compactTrackPanel.set(!compactMode);
+			refreshLayoutPreferences();
+		});
+		GridBagConstraints dock = new GridBagConstraints();
+		dock.gridx = 0; dock.gridy = 0; dock.fill = GridBagConstraints.HORIZONTAL;
+		pcEditing.setName("eyeotcco.trackPanel.pcEditing");
+		pcEditing.setFocusable(false);
+		pcEditing.setOpaque(false);
+		pcEditing.addActionListener(e -> changePcEditing());
+		layoutDock.add(pcEditing, dock);
+		dock.gridy = 1; dock.insets = new Insets(4, 0, 0, 0);
+		layoutDock.add(layoutToggle, dock);
+		dock.gridy = 2;
+		layoutDock.add(panelSettings, dock);
+		countDelay.setRepeats(false);
+		addHierarchyListener(e -> {
+			if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
+				if (isShowing()) invalidateMobileCounts();
+				else { countDelay.stop(); countGeneration++; }
+			}
+		});
+	}
+
+	private void runQuickAction(int action) {
+		if (!(mmlManager instanceof MMLSeqView seq)) return;
+		var sequencer = MabiDLS.getInstance().getSequencer();
+		if (sequencer != null && sequencer.isRunning()) return;
+		var window = SwingUtilities.getWindowAncestor(this);
+		Frame owner = window instanceof Frame frame ? frame : null;
+		switch (action) {
+		case 0 -> ChordDialog.show(owner, seq);
+		case 1 -> TempoAutomationDialog.show(owner, seq, seq.getEditSequencePosition());
+		case 2 -> SwingDialog.show(owner, seq, 0, 0);
+		}
+	}
+
+	/** Apply the track area settings immediately to existing tabs. */
+	public static void refreshLayoutPreferences() {
+		instanceList.values().forEach(MMLTrackView::applyLayoutPreferences);
+	}
+
+	private void changePcEditing() {
+		var dls = MabiDLS.getInstance();
+		if (mmlManager == null || !dls.setPcEditing(pcEditing.isSelected(), mmlManager.getMMLScore())) {
+			pcEditing.setSelected(MabiIccoProperties.getInstance().pcMabinogiEditing.get());
+			return;
+		}
+		instanceList.values().forEach(MMLTrackView::refreshEditorInstruments);
+		if (mmlManager instanceof MMLSeqView seq) seq.refreshCurrentInstrumentView();
+	}
+
+	/** Rebuild menus without assigning instruments or changing any existing score data. */
+	private void refreshEditorInstruments() {
+		var dls = MabiDLS.getInstance();
+		boolean previous = disableAction;
+		disableAction = true;
+		try {
+			InstClass main = (InstClass)comboBox.getSelectedItem();
+			InstClass song = (InstClass)songComboBox.getSelectedItem();
+			if (mmlManager != null && trackIndex < mmlManager.getMMLScore().getTrackCount()) {
+				MMLTrack track = mmlManager.getMMLScore().getTrack(trackIndex);
+				InstClass current = dls.getInstByProgram(track.getProgram());
+				if (current != null) main = current;
+				current = dls.getInstByProgram(track.getSongProgram());
+				if (current != null) song = current;
+			}
+			comboBox.setModel(new DefaultComboBoxModel<>(dls.getEditorInstByInstType(InstType.MAIN_INST_LIST)));
+			songComboBox.setModel(new DefaultComboBoxModel<>(dls.getEditorInstByInstType(InstType.SUB_INST_LIST)));
+			songComboBox.addItem(noUseSongEx);
+			songComboBox.addItem(excludeSongPart);
+			// ComboBox's own setSelectedItem rejects an item outside a noneditable menu.
+			comboBox.getModel().setSelectedItem(main);
+			songComboBox.getModel().setSelectedItem(song);
+			refreshPcEditingControl();
+			if (main != null && song != null) updatePartButtonStatus();
+		} finally { disableAction = previous; }
+		repaint();
+	}
+
+	private void refreshPcEditingControl() {
+		pcEditing.setSelected(MabiIccoProperties.getInstance().pcMabinogiEditing.get());
+		boolean available = MabiDLS.getInstance().isPcSoundAvailable();
+		pcEditing.setEnabled(available);
+		pcEditing.setToolTipText(available
+				? text("Spirit instruments for PC scores. Turning this off restores the selected mobile pack. Existing score instruments are preserved.",
+						"PC 악보에 스피릿 음원팩을 사용합니다. 해제하면 선택한 모바일 음원팩으로 돌아갑니다. 기존 악보의 악기 지정은 유지됩니다.",
+						"PC楽譜にSpirit音源を使用。解除すると選択したモバイル音源に戻ります。既存楽譜の楽器指定は保持されます。")
+				: text("Spirit soundpack is unavailable. Extract the entire build including the soundpack folder.",
+						"스피릿 음원팩을 찾을 수 없습니다. soundpack 폴더를 포함해 빌드 전체를 압축 해제해 주세요.",
+						"Spirit音源がありません。soundpackフォルダを含むビルド全体を展開してください。"));
+	}
+
+	private void applyLayoutPreferences() {
+		var prefs = MabiIccoProperties.getInstance();
+		compactMode = prefs.compactTrackPanel.get();
+		remove(mmlTextPanel); remove(northPanel); remove(compactScroll);
+		compactContent.remove(northPanel);
+		trackComposeLabel.setVisible(!compactMode);
+		northRPanel.setVisible(!compactMode);
+		toolBar.setOpaque(!compactMode);
+		layoutToggle.setText(compactMode ? text("Switch to classic layout", "기존 구성으로 전환", "従来の構成に切り替え")
+				: text("Switch to compact layout", "간결한 구성으로 전환", "コンパクト構成に切り替え"));
+		layoutToggle.setToolTipText(compactMode ? text("Switch to classic MML rows", "기존 MML 목록으로 전환합니다", "従来のMML一覧に切り替えます")
+				: text("Switch to compact cards", "간결한 카드 화면으로 전환합니다", "コンパクトカードに切り替えます"));
+		((FlowLayout)northLPanel.getLayout()).setVgap(compactMode ? 1 : 5);
+		((FlowLayout)northRPanel.getLayout()).setVgap(compactMode ? 1 : 5);
+		int scale = compactMode ? prefs.trackPanelScale.get() : 100;
+		pcEditing.setFont(javax.swing.UIManager.getFont("CheckBox.font").deriveFont(11f * scale / 100f));
+		refreshPcEditingControl();
+		layoutToggle.setFont(javax.swing.UIManager.getFont("Button.font").deriveFont(12f * scale / 100f));
+		layoutToggle.putClientProperty("FlatLaf.style", "arc: 8");
+		layoutToggle.setPreferredSize(new Dimension(Math.max(Math.round(156 * scale / 100f),
+				layoutToggle.getFontMetrics(layoutToggle.getFont()).stringWidth(layoutToggle.getText()) + 24), Math.round(28 * scale / 100f)));
+		for (Component component : new Component[]{comboBox, songComboBox, muteButton, soloButton, allButton, trackIndexLabel, panelSettings}) {
+			originalHeaderFonts.putIfAbsent(component, component.getFont());
+			originalHeaderSizes.putIfAbsent(component, component.getPreferredSize());
+			Font font = originalHeaderFonts.get(component);
+			component.setFont(font.deriveFont(font.getSize2D() * scale / 100f));
+			if (component == panelSettings) panelSettings.setPreferredSize(null);
+			else if (component != trackIndexLabel) {
+				Dimension size = originalHeaderSizes.get(component);
+				component.setPreferredSize(new Dimension(Math.round(size.width * scale / 100f), Math.round(size.height * scale / 100f)));
+			}
+		}
+		panelSettings.setFont(javax.swing.UIManager.getFont("Button.font").deriveFont(11f * scale / 100f));
+		panelSettings.putClientProperty("FlatLaf.style", "arc: 8");
+		panelSettings.setPreferredSize(new Dimension(layoutToggle.getPreferredSize().width, Math.round(26 * scale / 100f)));
+		for (PartSummaryCard card : summaryCards) card.setDisplaySize(prefs.trackCardWidth.get(), prefs.trackCardHeight.get(), prefs.trackPanelScale.get());
+		for (JButton button : quickActions) {
+			Font font = javax.swing.UIManager.getFont("Button.font");
+			button.setFont(font.deriveFont(12f * prefs.trackPanelScale.get() / 100f));
+			int width = button.getFontMetrics(button.getFont()).stringWidth(button.getText()) + Math.round(28 * prefs.trackPanelScale.get() / 100f);
+			Dimension size = new Dimension(Math.max(Math.round(124 * prefs.trackPanelScale.get() / 100f), width),
+					Math.round(48 * prefs.trackPanelScale.get() / 100f));
+			button.setPreferredSize(size); button.setMinimumSize(size); button.setMaximumSize(size);
+		}
+		if (compactMode) {
+			compactContent.add(northPanel, BorderLayout.NORTH);
+			compactCards.setVisible(partsVisible);
+			add(compactScroll, BorderLayout.CENTER);
+		} else {
+			add(northPanel, BorderLayout.NORTH);
+			if (partsVisible) add(mmlTextPanel, BorderLayout.CENTER);
+		}
+		// Keep the mode switch at the right of the part area, outside the scrolling content.
+		updateLayoutDock();
+		add(layoutDock, BorderLayout.EAST);
+		syncSummarySelection();
+		invalidateMobileCounts();
+		compactCards.invalidate(); compactContent.invalidate(); northPanel.invalidate(); invalidate();
+		revalidate(); repaint();
+		if (mmlManager instanceof MMLSeqView seq) seq.refreshTrackPanelLayout();
+	}
+
+	private void updateLayoutDock() {
+		panelSettings.setVisible(compactMode && partsVisible);
+		layoutDock.setBorder(BorderFactory.createEmptyBorder(0,
+				6, partsVisible ? compactMode ? 12 : 5 : 0, 8));
+	}
+
+	private void syncSummarySelection() {
+		for (int i = 0; i < summaryCards.length; i++) {
+			if (summaryCards[i] != null) {
+				summaryCards[i].setSelected(partButton[i].isSelected());
+				summaryCards[i].setEnabled(partButton[i].isEnabled());
+			}
+		}
+		if (summaryCards[3] != null) {
+			boolean showSong = partButton[3].isEnabled() || !mmlText[3].getText().isEmpty();
+			summaryCards[3].setVisible(showSong);
+			compactCards.getComponent(7).setVisible(showSong);
+		}
+	}
+
+	private void invalidateMobileCounts() {
+		countGeneration++;
+		countDelay.stop();
+		for (int i = 0; i < 3; i++) {
+			summaryCards[i].pending();
+			summaryCards[i].setToolTipText(COUNT_SCOPE);
+		}
+		if (compactMode && isShowing() && mmlManager != null) countDelay.restart();
+	}
+
+	private void requestMobileCounts() {
+		if (!compactMode || !isShowing() || mmlManager == null) return;
+		final long generation = countGeneration;
+		MobilePartCountService.request(mmlManager.getMMLScore(), trackIndex, result -> {
+			if (generation != countGeneration || !compactMode || !isShowing()) return;
+			int[] counts = result.counts();
+			for (int i = 0; i < 3; i++) {
+				if (result.error() == null) summaryCards[i].count(counts[i]);
+				else { summaryCards[i].failure(); summaryCards[i].setToolTipText(COUNT_SCOPE + " · " + result.error()); }
+			}
+		});
 	}
 
 	private GridBagConstraints createGridBag(int x, int y, boolean fill) {
@@ -218,6 +509,7 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 		muteButton.addActionListener(this);
 		soloButton.addActionListener(this);
 		allButton.addActionListener(this);
+		applyLayoutPreferences();
 	}
 
 	private static final Map<Integer, MMLTrackView> instanceList = new HashMap<>();
@@ -287,6 +579,8 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 
 		setInstProgram(mmlTrack);
 		updateRankFormat(mmlTrack);
+		syncSummarySelection();
+		invalidateMobileCounts();
 	}
 
 	private void updateRankFormat(MMLTrack mmlTrack) {
@@ -317,7 +611,7 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 			// The selected entry preserves the score without adding an unplayable preset to the menu.
 			comboBox.getModel().setSelectedItem(inst);
 		} else if (inst != null) {
-			comboBox.setSelectedItem(inst);
+			comboBox.getModel().setSelectedItem(inst);
 		} else {
 			comboBox.setSelectedIndex(0);
 			program = ((InstClass) comboBox.getSelectedItem()).getProgram();
@@ -328,7 +622,7 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 		if (songInst.isMissingPreview()) {
 			songComboBox.getModel().setSelectedItem(songInst);
 		} else {
-			songComboBox.setSelectedItem(songInst);
+			songComboBox.getModel().setSelectedItem(songInst);
 		}
 		track.setSongProgram(songInst.getProgram());
 		disableAction = false;
@@ -361,6 +655,7 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 
 		mmlManager.updateActiveTrackProgram(trackIndex, program, songProgram);
 		updateRankFormat(track);
+		invalidateMobileCounts();
 	}
 
 	private void updatePartButtonStatus() {
@@ -389,6 +684,7 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 				}
 			}
 		}
+		syncSummarySelection();
 	}
 
 	public void switchMMLPart(boolean toNext) {

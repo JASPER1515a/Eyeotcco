@@ -5,6 +5,7 @@
 package jp.fourthline.mabiicco.ui.color;
 
 import java.awt.Color;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -100,6 +101,8 @@ final class ColorPalette {
 	private final ArrayList<Color> fillColorTable = new ArrayList<>();
 	private final ArrayList<Color> grayRect = new ArrayList<>();
 	private final ArrayList<Color> grayFill = new ArrayList<>();
+	private final ArrayList<Color> darkRect = new ArrayList<>();
+	private final ArrayList<Color> darkFill = new ArrayList<>();
 
 	public ColorPalette(Color baseColor) {
 		setColor(baseColor);
@@ -110,13 +113,43 @@ final class ColorPalette {
 		fillColorTable.clear();
 		grayRect.clear();
 		grayFill.clear();
+		darkRect.clear();
+		darkFill.clear();
 		this.baseColor = baseColor;
 		for (ColorPattern pattern : ColorPattern.values()) {
 			rectColorTable.add( pattern.getRectColor(baseColor) );
 			fillColorTable.add( pattern.getFillColor(baseColor) );
 			grayRect.add(ColorSet.muted(pattern.getRectColor(baseColor)));
 			grayFill.add(ColorSet.muted(pattern.getFillColor(baseColor)));
+			darkRect.add(darkNote(pattern.getRectColor(baseColor), 4.5));
+			darkFill.add(darkNote(pattern.getFillColor(baseColor), pattern == ColorPattern.UNUSED ? 1.5 : 3.0));
 		}
+	}
+
+	/** Keep each track's hue, while making its actual translucent paint readable on dark rows. */
+	private static Color darkNote(Color source, double minimumContrast) {
+		if (source.getAlpha() < 128) return source;
+		Color background = new Color(0x2E383E);
+		var sample = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+		var graphics = sample.createGraphics();
+		try { for (int step = 0; step <= 20; step++) {
+			double mix = step / 20.0;
+			Color candidate = new Color((int)Math.round(source.getRed() + (255-source.getRed())*mix),
+					(int)Math.round(source.getGreen() + (255-source.getGreen())*mix),
+					(int)Math.round(source.getBlue() + (255-source.getBlue())*mix), source.getAlpha());
+			// Match Java2D's integer alpha rounding used by the piano-roll painter.
+			graphics.setColor(background); graphics.fillRect(0, 0, 1, 1);
+			graphics.setColor(candidate); graphics.fillRect(0, 0, 1, 1);
+			Color painted = new Color(sample.getRGB(0, 0));
+			if ((luminance(painted)+0.05)/(luminance(background)+0.05) >= minimumContrast || step == 20) return candidate;
+		} } finally { graphics.dispose(); }
+		return source;
+	}
+
+	private static double luminance(Color color) {
+		double[] linear = new double[3]; int[] channel = {color.getRed(),color.getGreen(),color.getBlue()};
+		for (int i=0;i<3;i++) { double value=channel[i]/255.0; linear[i]=value<=0.04045?value/12.92:Math.pow((value+0.055)/1.055,2.4); }
+		return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
 	}
 
 	public Color getBaseColor() {
@@ -124,7 +157,8 @@ final class ColorPalette {
 	}
 
 	private Color getColor(List<Color> colorList, ColorPattern pattern) {
-		if (ColorSet.isGray()) colorList = colorList == rectColorTable ? grayRect : grayFill;
+		if (ColorSet.useGrayNotes()) colorList = colorList == rectColorTable ? grayRect : grayFill;
+		else if (ColorSet.isDark()) colorList = colorList == rectColorTable ? darkRect : darkFill;
 		return colorList.get(pattern.ordinal());
 	}
 

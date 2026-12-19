@@ -48,6 +48,10 @@ public final class MabiDLS {
 	private static final int MAX_MIDI_PART = BASE_MIDI_PART * 4;
 	private final Map<InstClass, CapturedSlurs> recordedSlurs = new java.util.IdentityHashMap<>();
 	private final List<InstClass> insts = new ArrayList<>();
+	private final List<InstClass> selectedInsts = new ArrayList<>();
+	private final List<InstClass> pcInsts = new ArrayList<>();
+	private boolean selectedProfileLoaded;
+	private boolean pcProfileLoaded;
 	private boolean usingRecordedPack;
 	private final Map<Integer, InstClass> missingPreviews = new HashMap<>();
 	private final Map<File, List<InstClass>> instsMap = new LinkedHashMap<>();
@@ -266,34 +270,97 @@ public final class MabiDLS {
 	}
 
 	public void loadingDefaultSound() {
+		selectedProfileLoaded = true;
+		selectedInsts.clear();
 		try {
 			boolean nameConvert = MabiIccoProperties.getInstance().soundEnv.get().nameConvertForDefaultSoundBank();
 			List<InstClass> loadList = InstClass.defaultSoundBank(nameConvert);
 			for (InstClass inst : loadList) {
-				if (!insts.contains(inst)) {
-					insts.add(inst);
+				if (!selectedInsts.contains(inst)) {
+					selectedInsts.add(inst);
 				}
 			}
 		} catch (MidiUnavailableException e) {
 			e.printStackTrace();
 		}
 
-		for (var inst : insts) {
+		loadPcProfile();
+		rebuildSoundProfile();
+		for (var inst : selectedInsts) {
 			this.synthesizer.loadInstrument(inst.getInstrument());
 			loadRecordedSlurs(inst);
 		}
-		allLoaded = true;
+		allLoaded = pcInsts.isEmpty();
 	}
 
 	public List<File> loadingDLSFiles(List<File> fileList, DoubleConsumer progress) throws IOException {
+		selectedProfileLoaded = true;
 		var loader = new DLSLoader(fileList);
 		recordedSlurs.clear();
-		var loaded = loader.load(progress, insts, instsMap);
-		usingRecordedPack = insts.stream().anyMatch(inst ->
-				CapturedSlurs.hasRecordedPreviews(inst.getInstrument().getSoundbank().getName()));
-		missingPreviews.clear();
+		var loaded = loader.load(progress, selectedInsts, instsMap);
+		loadPcProfile();
+		rebuildSoundProfile();
 		allLoaded = false;
 		return loaded;
+	}
+
+	private void loadPcProfile() {
+		if (pcProfileLoaded) return;
+		pcProfileLoaded = true;
+		if (MabiIccoProperties.getInstance().soundEnv.get() != SoundEnv.MABINOGI) return;
+		for (File file : MabiIccoProperties.getInstance().getPcDlsFiles()) {
+			try {
+				for (InstClass inst : InstClass.loadDLS(file)) {
+					if (InstClass.toMidiBank(inst.getProgram()) == 0 && !pcInsts.contains(inst)) pcInsts.add(inst);
+				}
+			} catch (IOException e) {
+				// A missing optional game bank must not replace or break the selected mobile pack.
+				System.err.println("Eyeotcco Spirit: " + e.getMessage());
+			}
+		}
+	}
+
+	private void rebuildSoundProfile() {
+		insts.clear();
+		boolean pc = MabiIccoProperties.getInstance().pcMabinogiEditing.get() && isPcSoundAvailable();
+		List<InstClass> first = pc ? pcInsts : selectedInsts;
+		List<InstClass> second = pc ? selectedInsts : pcInsts;
+		insts.addAll(first);
+		for (InstClass inst : second) if (!insts.contains(inst)) insts.add(inst);
+		usingRecordedPack = insts.stream().anyMatch(inst -> inst.getInstrument() != null
+				&& CapturedSlurs.hasRecordedPreviews(inst.getInstrument().getSoundbank().getName()));
+		missingPreviews.clear();
+	}
+
+	public boolean isPcSoundAvailable() { return !pcInsts.isEmpty(); }
+
+	/** Optional Spirit instruments cannot make a missing selected soundpack a successful startup. */
+	public boolean hasSelectedMainInstrument() {
+		return selectedInsts.stream().anyMatch(inst -> InstType.MAIN_INST_LIST.contains(inst.getType()));
+	}
+
+	/** Change the editor profile, retaining both score program IDs and the saved mobile pack. */
+	public synchronized boolean setPcEditing(boolean pc, MMLScore score) {
+		if (pc && !isPcSoundAvailable()) return false;
+		if (sequencer != null) { sequencer.stop(); clearRangeLoop(); }
+		if (wavout != null && wavout.isRec()) wavout.stopRec();
+		allNoteOff();
+		if (channel != null) for (MidiChannel ch : channel) ch.allSoundOff();
+		for (MMLNoteEvent[] notes : playNoteList) Arrays.fill(notes, null);
+		for (int[] notes : playMidiNoteList) Arrays.fill(notes, 0);
+		MabiIccoProperties.getInstance().pcMabinogiEditing.set(pc);
+		rebuildSoundProfile();
+		allLoaded = false;
+		if (synthesizer != null) {
+			// A legacy/GM profile can share logical PC numbers. Remove only superseded sources.
+			for (Instrument loaded : synthesizer.getLoadedInstruments()) {
+				boolean owned = java.util.stream.Stream.concat(selectedInsts.stream(), pcInsts.stream())
+						.anyMatch(inst -> inst.getInstrument() == loaded);
+				if (owned && insts.stream().noneMatch(inst -> inst.getInstrument() == loaded)) synthesizer.unloadInstrument(loaded);
+			}
+			if (score != null) { loadRequiredInstruments(score); updateMidiControl(score); }
+		}
+		return true;
 	}
 
 	public Map<File, List<InstClass>> getInstsMap() {
@@ -397,6 +464,13 @@ public final class MabiDLS {
 				.toArray(size -> new InstClass[size]);
 	}
 
+	/** Menus follow editing mode; playback can still resolve the other bank's existing tracks. */
+	public InstClass[] getEditorInstByInstType(List<InstType> types) {
+		List<InstClass> source = MabiIccoProperties.getInstance().pcMabinogiEditing.get() && isPcSoundAvailable()
+				? pcInsts : selectedInsts.isEmpty() && !selectedProfileLoaded ? insts : selectedInsts;
+		return source.stream().filter(inst -> types.contains(inst.getType())).toArray(InstClass[]::new);
+	}
+
 	public InstClass getInstByProgram(int program) {
 		for (InstClass inst : insts) {
 			if (inst.getProgram() == program) {
@@ -405,7 +479,7 @@ public final class MabiDLS {
 		}
 
 		// Do not alias another bank's same numbered instrument to a recorded preview.
-		if (usingRecordedPack && program >= 0) {
+		if ((usingRecordedPack || isPcSoundAvailable()) && program >= 0) {
 			return missingPreviews.computeIfAbsent(program, InstClass::missingPreview);
 		}
 
@@ -420,6 +494,11 @@ public final class MabiDLS {
 	}
 
 	public int defaultTrackProgram() {
+		if (!selectedInsts.isEmpty() || isPcSoundAvailable()) {
+			InstClass[] available = getEditorInstByInstType(InstType.MAIN_INST_LIST);
+			for (InstClass inst : available) if (inst.getProgram() == 0) return 0;
+			if (available.length > 0) return available[0].getProgram();
+		}
 		if (usingRecordedPack && getInstByProgram(0).isMissingPreview()) {
 			return insts.stream().filter(inst -> InstType.MAIN_INST_LIST.contains(inst.getType()))
 					.mapToInt(InstClass::getProgram).findFirst().orElse(0);

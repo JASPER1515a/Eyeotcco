@@ -495,6 +495,13 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		}
 	}
 
+	/** Run the ordinary save/cancel guard before an explicitly accepted startup update. */
+	public boolean prepareUpdateExit() {
+		if (!checkCloseModifiedFileState()) return false;
+		mainFrame.saveWindowProperties();
+		return true;
+	}
+
 	/**
 	 * @param file
 	 * @return　保存に成功した場合は true, 失敗した場合は false を返す.
@@ -991,6 +998,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 					appProperties.laf.set(laf);
 					updateUIComponents.forEach(t -> SwingUtilities.updateComponentTreeUI(t));
 					mainFrame.updateTopUiScale();
+					jp.fourthline.mabiicco.ui.MMLTrackView.refreshLayoutPreferences();
 					initializeFileChooser(); // WindowsUIでは updateUIしたあと詳細表示切り替えでNullPointerExceptionになるので、オブジェクトから再生成する.
 					mainFrame.repaint();
 				}

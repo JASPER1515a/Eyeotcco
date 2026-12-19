@@ -25,6 +25,7 @@ import java.util.Optional;
 import javax.swing.JPanel;
 import javax.swing.JViewport;
 import javax.swing.ToolTipManager;
+import javax.swing.UIManager;
 import javax.swing.event.MouseInputListener;
 import javax.swing.plaf.basic.BasicGraphicsUtils;
 
@@ -131,12 +132,12 @@ public final class PianoRollView extends JPanel {
 	private ScaleColor scaleColor = ScaleColor.C_MAJOR;
 
 	// pitch range border
-	private static final Color pitchRangeBorderColor = Color.RED;
+	private static final ColorSet pitchRangeBorderColor = ColorSet.create(Color.RED, new Color(0xFF9292));
 	// Retained only for callers of the legacy static helper; never drawn as game evidence.
 	private static final int[] TIE_BOUNDARIES = { 40, 52, 65 };
-	private static final Color TIE_COLOR = new Color(20, 105, 150);
-	private static final Color TIE_WARNING_COLOR = new Color(185, 95, 0);
-	private static final Color TIE_OBSERVED_COLOR = new Color(126, 57, 160);
+	private static final ColorSet TIE_COLOR = ColorSet.create(new Color(20, 105, 150), new Color(0x8ACBEF));
+	private static final ColorSet TIE_WARNING_COLOR = ColorSet.create(new Color(185, 95, 0), new Color(0xF4C77A));
+	private static final ColorSet TIE_OBSERVED_COLOR = ColorSet.create(new Color(126, 57, 160), new Color(0xD0AEF0));
 	private static final BasicStroke TIE_BOUNDARY_STROKE = new BasicStroke(1f,
 			BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] { 6f, 5f }, 0f);
 
@@ -144,17 +145,28 @@ public final class PianoRollView extends JPanel {
 		this.scaleColor = scaleColor;
 	}
 
-	private static final ColorSet noSoundColor = ColorSet.create(new Color(0.9f, 0.8f, 0.8f), new Color(180, 150, 150));
-	private static final ColorSet outRangeColor = ColorSet.create(new Color(230, 204, 204), new Color(180, 150, 150));
+	private static final ColorSet noSoundColor = ColorSet.create(new Color(0.9f, 0.8f, 0.8f), new Color(0x403137));
+	private static final ColorSet outRangeColor = ColorSet.create(new Color(230, 204, 204), new Color(0x403137));
 
-	private static final ColorSet barBorder = ColorSet.create(new Color(0.5f, 0.5f, 0.5f));
-	private static final ColorSet darkBarBorder = ColorSet.create(new Color(0.3f, 0.2f, 0.3f));
+	private static final ColorSet barBorder = ColorSet.create(new Color(0.5f, 0.5f, 0.5f), new Color(0x667780));
+	private static final ColorSet darkBarBorder = ColorSet.create(new Color(0.3f, 0.2f, 0.3f), new Color(0x45565F));
 
-	private static final ColorSet shadowColor = ColorSet.create(Color.GRAY, Color.DARK_GRAY);
+	private static final ColorSet shadowColor = ColorSet.create(Color.GRAY, new Color(0x141A1E));
 
-	private static final ColorSet START_OFFSET_COLOR = ColorSet.create(new Color(0.9f, 0.8f, 0.8f), new Color(180, 150, 150));
-	private static final ColorSet seqBarColor = ColorSet.create(Color.RED);
-	private static final ColorSet vStrColor = ColorSet.create(Color.DARK_GRAY);
+	private static final ColorSet START_OFFSET_COLOR = ColorSet.create(new Color(0.9f, 0.8f, 0.8f), new Color(0x3B2E33));
+	private static final ColorSet seqBarColor = ColorSet.create(Color.RED, new Color(0xFF9292));
+	private static final ColorSet vStrColor = ColorSet.create(Color.DARK_GRAY, new Color(0xE8EDF0));
+
+	private static Color annotationBackground(Color light) {
+		if (!ColorSet.isDark()) return light;
+		Color surface = UIManager.getColor("Eyeotcco.surface");
+		if (surface == null) surface = new Color(0x2F353A);
+		return new Color(surface.getRed(), surface.getGreen(), surface.getBlue(), 242);
+	}
+
+	private static Color selectionOutline() {
+		return ColorSet.isDark() ? new Color(0x8ACBEF) : ColorSet.isGray() ? new Color(0x2B506E) : Color.BLUE;
+	}
 
 	private static final int DRAW_START_MARGIN = 192;
 
@@ -417,7 +429,7 @@ public final class PianoRollView extends JPanel {
 			int right = convertTicktoX(rangeEnd);
 			g2.setColor(new Color(67, 127, 174, 25));
 			g2.fillRect(left, 0, Math.max(1, right - left), height);
-			g2.setColor(ColorSet.isGray() ? new Color(0x405E73) : new Color(0x5283AB));
+			g2.setColor(ColorSet.isDark() ? new Color(0x8ACBEF) : ColorSet.isGray() ? new Color(0x405E73) : new Color(0x5283AB));
 			g2.drawLine(left, 0, left, height);
 			g2.drawLine(right, 0, right, height);
 		}
@@ -437,7 +449,7 @@ public final class PianoRollView extends JPanel {
 
 		// 残りの領域があれば塗りつぶす
 		if (height < getHeight()) {
-			g2.setColor(Color.LIGHT_GRAY);
+			g2.setColor(ColorSet.isDark() ? new Color(0x252D32) : Color.LIGHT_GRAY);
 			g2.fillRect(0, height+1, getWidth(), getHeight() - height);
 		}
 
@@ -469,14 +481,14 @@ public final class PianoRollView extends JPanel {
 		if (TieBoundarySettings.showLocalZones()) {
 			for (int boundary : tieSampleRegions.boundaries()) {
 				if (java.util.Arrays.stream(profile.mmlBoundaries()).noneMatch(value -> value == boundary))
-					paintBoundaryLine(g, boundary, text("Local sample ", "로컬 음원 ", "ローカル音源 ") + noteName(boundary), new Color(105, 105, 105), true);
+					paintBoundaryLine(g, boundary, text("Local sample ", "로컬 음원 ", "ローカル音源 ") + noteName(boundary), ColorSet.isDark() ? new Color(0xB5C0C8) : new Color(105, 105, 105), true);
 			}
 		}
 		for (int boundary : profile.mmlBoundaries()) {
 			String label = text("Timbre boundary ", "음색 경계 ", "音色境界 ") + noteName(boundary);
 			if (profile.isUserConfirmedBoundary(boundary))
 				label += text(" (confirmed in-game)", " (게임 내 확인)", "（ゲーム内で確認）");
-			paintBoundaryLine(g, boundary, label, TIE_WARNING_COLOR, false);
+			paintBoundaryLine(g, boundary, label, TIE_WARNING_COLOR.get(), false);
 		}
 		g.dispose();
 	}
@@ -499,7 +511,7 @@ public final class PianoRollView extends JPanel {
 		int w = font.stringWidth(label);
 		int x = Math.max(left + 8, right - w - 10);
 		int baseline = y - 3;
-		g.setColor(ColorSet.isGray() ? new Color(214, 211, 201, 235) : new Color(255, 250, 242, 235));
+		g.setColor(annotationBackground(ColorSet.isGray() ? new Color(214, 211, 201, 235) : new Color(255, 250, 242, 235)));
 		g.fillRoundRect(x - 3, baseline - font.getAscent(), w + 6, font.getHeight(), 4, 4);
 		g.setColor(color);
 		g.drawString(label, x, baseline);
@@ -515,9 +527,9 @@ public final class PianoRollView extends JPanel {
 		status = BasicGraphicsUtils.getClippedString(this, font, status, Math.max(0, viewport.getExtentSize().width - 16));
 		int x = viewport.getViewPosition().x + 8;
 		int top = viewport.getViewPosition().y + 5;
-		g.setColor(new Color(255, 255, 255, 225));
+		g.setColor(annotationBackground(new Color(255, 255, 255, 225)));
 		g.fillRoundRect(x - 3, top, font.stringWidth(status) + 6, font.getHeight(), 4, 4);
-		g.setColor(Color.DARK_GRAY);
+		g.setColor(ColorSet.isDark() ? new Color(0xE8EDF0) : Color.DARK_GRAY);
 		g.drawString(status, x, top + font.getAscent());
 		g.dispose();
 	}
@@ -559,7 +571,7 @@ public final class PianoRollView extends JPanel {
 			int y2 = convertNote2Y(to.getNote()) + noteHeight.h / 2;
 			boolean warning = profile.crosses(from.getNote(), to.getNote());
 			var observed = measuredTie(part, from, instrument);
-			Color color = observed.isPresent() ? TIE_OBSERVED_COLOR : warning ? TIE_WARNING_COLOR : TIE_COLOR;
+			Color color = (observed.isPresent() ? TIE_OBSERVED_COLOR : warning ? TIE_WARNING_COLOR : TIE_COLOR).get();
 			g.setColor(color);
 			g.draw(new CubicCurve2D.Double(x1, y1, x1 + 6, y1 + 15, x2 - 6, y2 + 15, x2, y2));
 			if (active) {
@@ -567,7 +579,7 @@ public final class PianoRollView extends JPanel {
 						.orElse(warning ? "&△" : "&");
 				int x = (x1 + x2 - g.getFontMetrics().stringWidth(label)) / 2;
 				int y = (y1 + y2) / 2 + 15;
-				g.setColor(ColorSet.isGray() ? new Color(207, 213, 217, 235) : new Color(255, 255, 255, 235));
+				g.setColor(annotationBackground(ColorSet.isGray() ? new Color(207, 213, 217, 235) : new Color(255, 255, 255, 235)));
 				g.fillRoundRect(x - 2, y - 12, g.getFontMetrics().stringWidth(label) + 4, 15, 4, 4);
 				g.setColor(color);
 				g.drawString(label, x, y);
@@ -643,7 +655,7 @@ public final class PianoRollView extends JPanel {
 			if (i == 0) {
 				g.setColor(darkBarBorder.get());
 			} else {
-				g.setColor(ScaleColor.BORDER_COLOR);
+				g.setColor(ScaleColor.borderColor());
 			}
 			g.drawLine(0, y, width, y);
 		}
@@ -658,7 +670,7 @@ public final class PianoRollView extends JPanel {
 			int width = getWidth();
 			int y1 = convertNote2Y(relativeInst.getLowerNote()-1);
 			int y2 = convertNote2Y(relativeInst.getUpperNote());
-			g.setColor(pitchRangeBorderColor);
+			g.setColor(pitchRangeBorderColor.get());
 			g.drawLine(0, y1, width, y1);
 			g.drawLine(0, y2, width, y2);
 		}
@@ -915,12 +927,12 @@ public final class PianoRollView extends JPanel {
 			int x1 = convertTicktoX(paintNoteInfo.getTickOffset());
 			int x2 = convertTicktoX(paintNoteInfo.getEndTick());
 			int y = convertNote2Y(paintNoteInfo.getNote())-2;
-			g.setColor(Color.WHITE);
+			g.setColor(ColorSet.isDark() ? new Color(0x252D32) : Color.WHITE);
 			g.drawString(offsetText, x1-1, y-12-1);
 			g.drawString(lenText, x2-1, y-1);
 			g.drawString(offsetText, x1+1, y-12+1);
 			g.drawString(lenText, x2+1, y+1);
-			g.setColor(ColorSet.isGray() ? new Color(0x2B506E) : Color.BLUE);
+			g.setColor(selectionOutline());
 			g.drawString(offsetText, x1, y-12);
 			g.drawString(lenText, x2, y);
 		}
@@ -929,7 +941,7 @@ public final class PianoRollView extends JPanel {
 	private void paintSelectedNote(Graphics2D g) {
 		// 選択中ノートの表示
 		if (selectNoteList != null) {
-			if (ColorSet.isGray()) {
+			if (ColorSet.useGrayNotes()) {
 				paintMMLPart(g, selectNoteList, new Color(0x795621), new Color(0xE7BD71), false);
 			} else {
 				paintMMLPart(g, selectNoteList, Color.YELLOW, Color.YELLOW, false);
@@ -939,7 +951,7 @@ public final class PianoRollView extends JPanel {
 
 	private void paintSelectingArea(Graphics2D g) {
 		if (selectingRect != null) {
-			g.setColor(ColorSet.isGray() ? new Color(0x2B506E) : Color.BLUE);
+			g.setColor(selectionOutline());
 			g.draw(selectingRect);
 		}
 	}

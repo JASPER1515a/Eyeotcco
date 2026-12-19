@@ -171,7 +171,6 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		// MMLTrackView (tab) - SOUTH
 		tabbedPane = new TrackTabbedPane(this);
 		tabbedPane.addChangeListener(this);
-		tabbedPane.setPreferredSize(new Dimension(0, 200));
 		panel.add(tabbedPane, BorderLayout.SOUTH);
 
 		// PianoRollScaler
@@ -188,6 +187,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 
 		initialSetView();
 		initializeMMLTrack();
+		refreshTrackPanelLayout();
 
 		startSequenceThread();
 	}
@@ -225,15 +225,30 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 				view.setVisibleMMLTextPanel(currentEditMode);
 			}
 			resetTrackView();
-			tabbedPane.setPreferredSize(new Dimension(0, currentEditMode ? 200 : 60));
 		}
 		setVelocityViewEnable(editMode);
+		refreshTrackPanelLayout();
 
 		panel.repaint();
 	}
 
 	public JPanel getPanel() {
 		return panel;
+	}
+
+	/** Let the real tab container follow compact card sizes, including its look-and-feel tab strip. */
+	void refreshTrackPanelLayout() {
+		if (tabbedPane == null) return;
+		int height;
+		if (MabiIccoProperties.getInstance().compactTrackPanel.get()) {
+			// Clear the old explicit 200px size before asking the tab UI to measure its children.
+			tabbedPane.setPreferredSize(null);
+			tabbedPane.invalidate();
+			height = Math.max(60, tabbedPane.getPreferredSize().height);
+		} else height = currentEditMode ? 200 : 60;
+		tabbedPane.setPreferredSize(new Dimension(0, height));
+		tabbedPane.revalidate();
+		panel.revalidate();
 	}
 
 	private void initialSetView() {
@@ -624,6 +639,15 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		}
 	}
 
+	/** Refresh sound-dependent guides without resetting selection or editing the score. */
+	public void refreshCurrentInstrumentView() {
+		if (tabbedPane.getSelectedComponent() == null) return;
+		InstClass inst = MabiDLS.getInstance().getInstByProgram(getActivePartProgram());
+		pianoRollView.setRelativeInst(inst);
+		keyboardView.setRelativeInst(inst);
+		mainPanel.repaint();
+	}
+
 	@Override
 	public int getActiveTrackIndex() {
 		return tabbedPane.getSelectedIndex();
@@ -743,6 +767,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		Object sourceObject = e.getSource();
 		if (sourceObject == tabbedPane) {
 			updateSelectedTrackAndMMLPart();
+			refreshTrackPanelLayout();
 		}
 	}
 

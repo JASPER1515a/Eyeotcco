@@ -3,95 +3,163 @@ package jp.fourthline.mabiicco.tie;
 import java.awt.Color;
 import java.awt.Insets;
 import javax.swing.UIManager;
+import javax.swing.plaf.BorderUIResource;
 import javax.swing.plaf.ColorUIResource;
 
-/** Shared menu, toolbar and dialog colors for each look and feel. */
+/** Shared component and dialog colors, with complete foreground and state pairs for every theme. */
 public final class EyeotccoTheme {
     private EyeotccoTheme() {}
 
     private static ColorUIResource color(int rgb) { return new ColorUIResource(new Color(rgb)); }
+
+    private static void put(String key, Object value) {
+        // Developer defaults survive setLookAndFeel(). Clear our former overrides and keep
+        // colors in the LAF defaults so another theme never inherits stale light state colors.
+        UIManager.put(key, null);
+        UIManager.getLookAndFeelDefaults().put(key, value);
+    }
+
     private static void colors(Object value, String... keys) {
-        for (String key : keys) UIManager.put(key, value);
+        for (String key : keys) put(key, value);
     }
 
     public static void install(boolean light, boolean gray) {
-        var background = color(gray ? 0xC6CBCF : light ? 0xF4F5EF : 0x222B27);
-        var surface = color(gray ? 0xD5D9DC : light ? 0xFDFDF9 : 0x2B3630);
-        var text = color(gray ? 0x263139 : light ? 0x263C31 : 0xE5ECE5);
-        var muted = color(gray ? 0x4C5B65 : light ? 0x657368 : 0xA6B5AA);
-        var border = color(gray ? 0x9BA5AD : light ? 0xD7DFD4 : 0x46564B);
-        var selected = color(gray ? 0xACBFCB : light ? 0xE2ECD9 : 0x405C49);
-        var accent = color(gray ? 0x425767 : light ? 0x345641 : 0x8FC19A);
-        UIManager.put("Eyeotcco.accent", accent);
-        UIManager.put("Eyeotcco.primary", color(gray ? 0x425767 : light ? 0x345641 : 0x477554));
-        UIManager.put("Eyeotcco.primaryHover", color(gray ? 0x526B7D : light ? 0x42674D : 0x527D5D));
-        UIManager.put("Eyeotcco.primaryPressed", color(gray ? 0x344551 : light ? 0x274231 : 0x395E43));
-        UIManager.put("Eyeotcco.onPrimary", color(0xFFFFFF));
-        UIManager.put("Eyeotcco.muted", muted);
-        UIManager.put("Eyeotcco.border", border);
-        // Install these on the look-and-feel defaults so switching away restores native colors.
-        if (gray) {
-            var defaults = UIManager.getLookAndFeelDefaults();
-            for (String key : new String[]{"TextArea.background", "TextPane.background", "EditorPane.background",
-                    "FormattedTextField.background", "Spinner.background", "Viewport.background",
-                    "ScrollBar.background", "CheckBox.background", "RadioButton.background", "OptionPane.background",
-                    "TabbedPane.contentAreaColor", "ToolTip.background", "MenuBar.hoverBackground"}) {
-                defaults.put(key, surface);
-            }
-            defaults.put("Label.disabledForeground", color(0x6A737B));
-            defaults.put("ScrollBar.thumb", color(0x929DA6));
-        }
-        colors(background, "Panel.background", "control", "TabbedPane.background", "ScrollPane.background");
-        colors(surface, "ToolBar.background", "MenuBar.background", "Menu.background", "MenuItem.background",
+        var background = color(gray ? 0xC6CBCF : light ? 0xF4F5EF : 0x252A2E);
+        var surface = color(gray ? 0xD5D9DC : light ? 0xFDFDF9 : 0x2F353A);
+        var text = color(gray ? 0x263139 : light ? 0x263C31 : 0xE8EDF0);
+        var muted = color(gray ? 0x4C5B65 : light ? 0x657368 : 0xB5C0C8);
+        var border = color(gray ? 0x9BA5AD : light ? 0xD7DFD4 : 0x71808A);
+        var selected = color(gray ? 0xACBFCB : light ? 0xE2ECD9 : 0x344C47);
+        var accent = color(gray ? 0x425767 : light ? 0x345641 : 0x8AD0B6);
+        var hover = color(gray ? 0xC3CED5 : light ? 0xEDF1E7 : 0x39434A);
+        var pressed = color(gray ? 0xB3C3CE : light ? 0xDCE7D2 : 0x44535A);
+        var disabledBackground = color(gray ? 0xC8CED2 : light ? 0xECEFE6 : 0x293034);
+        var disabledText = color(gray ? 0x66727B : light ? 0x7A8378 : 0xA0ACB4);
+        var primary = color(gray ? 0x425767 : light ? 0x345641 : 0x376B5C);
+        var primaryHover = color(gray ? 0x526B7D : light ? 0x42674D : 0x427B69);
+        var primaryPressed = color(gray ? 0x344551 : light ? 0x274231 : 0x2D594C);
+        var onPrimary = color(0xFFFFFF);
+        var onAccent = color(light ? 0xFFFFFF : 0x202A27);
+
+        put("Eyeotcco.background", background); put("Eyeotcco.surface", surface);
+        put("Eyeotcco.text", text); put("Eyeotcco.muted", muted); put("Eyeotcco.border", border);
+        put("Eyeotcco.selection", selected); put("Eyeotcco.disabled", disabledText);
+        put("Eyeotcco.accent", accent); put("Eyeotcco.primary", primary);
+        put("Eyeotcco.primaryHover", primaryHover); put("Eyeotcco.primaryPressed", primaryPressed);
+        put("Eyeotcco.onPrimary", onPrimary);
+        colors(color(gray ? 0x8E2020 : light ? 0xAA2323 : 0xFF9B9B), "Eyeotcco.error", "Eyeotcco.errorForeground");
+        put("Eyeotcco.warning", color(gray ? 0x674600 : light ? 0x8A5B00 : 0xF4C77A));
+
+        colors(background, "Panel.background", "control", "TabbedPane.background", "ScrollPane.background",
+                "Viewport.background", "OptionPane.background", "CheckBox.background", "RadioButton.background",
+                "ScrollBar.background", "ScrollBar.track", "SplitPane.background");
+        colors(surface, "text", "ToolBar.background", "MenuBar.background", "Menu.background", "MenuItem.background",
                 "PopupMenu.background", "CheckBoxMenuItem.background", "RadioButtonMenuItem.background",
-                "Button.background", "ToggleButton.background", "ComboBox.background", "TextField.background",
-                "Table.background", "TableHeader.background", "List.background");
-        colors(text, "Label.foreground", "Button.foreground", "ToggleButton.foreground", "ComboBox.foreground",
-                "TextField.foreground", "TextArea.foreground", "Menu.foreground", "MenuItem.foreground",
-                "CheckBoxMenuItem.foreground", "RadioButtonMenuItem.foreground", "Table.foreground",
-                "TableHeader.foreground", "List.foreground", "TabbedPane.foreground");
-        colors(selected, "Button.hoverBackground", "Button.selectedBackground", "ToggleButton.selectedBackground",
+                "Button.background", "Button.startBackground", "Button.endBackground", "ToggleButton.background",
+                "ComboBox.background", "ComboBox.buttonBackground", "ComboBox.buttonEditableBackground",
+                "TextField.background", "FormattedTextField.background", "PasswordField.background",
+                "TextArea.background", "TextPane.background", "EditorPane.background", "Spinner.background",
+                "Spinner.buttonBackground", "Table.background", "TableHeader.background", "List.background",
+                "Tree.background", "Tree.textBackground", "ToolTip.background", "TitlePane.background",
+                "TitlePane.inactiveBackground", "ToolBar.floatingBackground", "ToolBar.dockingBackground");
+        colors(text, "textText", "controlText", "Label.foreground", "Button.foreground",
+                "ToggleButton.foreground", "CheckBox.foreground", "RadioButton.foreground", "ComboBox.foreground",
+                "TextField.foreground", "FormattedTextField.foreground", "PasswordField.foreground",
+                "TextArea.foreground", "TextPane.foreground", "EditorPane.foreground", "Spinner.foreground",
+                "MenuBar.foreground", "Menu.foreground", "MenuItem.foreground", "CheckBoxMenuItem.foreground",
+                "RadioButtonMenuItem.foreground", "PopupMenu.foreground", "Table.foreground", "TableHeader.foreground",
+                "List.foreground", "Tree.foreground", "Tree.textForeground", "TabbedPane.foreground",
+                "OptionPane.foreground", "OptionPane.messageForeground", "ToolTip.foreground", "TitledBorder.titleColor",
+                "TitlePane.foreground", "ProgressBar.selectionBackground", "Table.focusCellForeground");
+        for (String prefix : new String[]{"TextField", "FormattedTextField", "PasswordField", "TextArea", "TextPane", "EditorPane"}) {
+            put(prefix + ".caretForeground", text);
+            put(prefix + ".selectionBackground", selected); put(prefix + ".selectionForeground", text);
+            put(prefix + ".inactiveBackground", disabledBackground); put(prefix + ".inactiveForeground", disabledText);
+            put(prefix + ".disabledBackground", disabledBackground); put(prefix + ".disabledForeground", disabledText);
+            put(prefix + ".placeholderForeground", muted);
+        }
+        for (String prefix : new String[]{"Label", "Button", "ToggleButton", "CheckBox", "RadioButton", "ComboBox",
+                "Spinner", "Menu", "MenuItem", "CheckBoxMenuItem", "RadioButtonMenuItem", "TabbedPane"}) {
+            put(prefix + ".disabledForeground", disabledText); put(prefix + ".disabledText", disabledText);
+            put(prefix + ".disabledBackground", disabledBackground);
+        }
+        colors(disabledText, "textInactiveText", "Label.disabledShadow", "TitlePane.inactiveForeground");
+        colors(selected, "textHighlight", "Button.selectedBackground", "ToggleButton.selectedBackground",
+                "Button.toolbar.selectedBackground", "ToggleButton.toolbar.selectedBackground",
                 "Table.selectionBackground", "List.selectionBackground", "ComboBox.selectionBackground",
-                "Menu.selectionBackground", "MenuItem.selectionBackground", "CheckBoxMenuItem.selectionBackground",
-                "RadioButtonMenuItem.selectionBackground", "TextField.selectionBackground");
-        colors(text, "Button.selectedForeground", "ToggleButton.selectedForeground",
+                "Tree.selectionBackground", "Table.selectionInactiveBackground", "List.selectionInactiveBackground",
+                "Tree.selectionInactiveBackground", "Menu.selectionBackground", "MenuItem.selectionBackground",
+                "CheckBoxMenuItem.selectionBackground", "RadioButtonMenuItem.selectionBackground");
+        colors(text, "textHighlightText", "Button.selectedForeground", "ToggleButton.selectedForeground",
                 "Table.selectionForeground", "List.selectionForeground", "ComboBox.selectionForeground",
-                "Menu.selectionForeground", "MenuItem.selectionForeground", "CheckBoxMenuItem.selectionForeground",
-                "RadioButtonMenuItem.selectionForeground", "TextField.selectionForeground");
-        colors(border, "Component.borderColor", "Button.borderColor", "ComboBox.borderColor",
-                "Separator.foreground", "Table.gridColor", "ToolBar.separatorColor");
-        colors(accent, "Component.focusColor", "Component.focusedBorderColor", "TabbedPane.underlineColor",
-                "CheckBox.icon.selectedBackground", "CheckBox.icon.selectedBorderColor", "RadioButton.icon.selectedBackground");
-        // JOptionPane's default button uses separate FlatLaf state colours. Changing only its
-        // normal fill leaves FlatLightLaf's almost-white focus fill under our white caption.
-        // Define every default-button state explicitly instead of inheriting derived colours.
-        var primary = UIManager.getColor("Eyeotcco.primary");
-        var primaryHover = UIManager.getColor("Eyeotcco.primaryHover");
-        var primaryPressed = UIManager.getColor("Eyeotcco.primaryPressed");
-        colors(primary, "Button.default.background", "Button.default.startBackground",
-                "Button.default.endBackground", "Button.default.focusedBackground",
-                "Button.default.borderColor", "Button.default.startBorderColor", "Button.default.endBorderColor");
+                "Tree.selectionForeground", "Table.selectionInactiveForeground", "List.selectionInactiveForeground",
+                "Tree.selectionInactiveForeground", "Menu.selectionForeground", "MenuItem.selectionForeground",
+                "CheckBoxMenuItem.selectionForeground", "RadioButtonMenuItem.selectionForeground", "TabbedPane.selectedForeground");
+        colors(hover, "Button.hoverBackground", "ToggleButton.hoverBackground", "Button.focusedBackground",
+                "ToggleButton.focusedBackground", "Button.toolbar.hoverBackground", "ToggleButton.toolbar.hoverBackground",
+                "MenuBar.hoverBackground", "MenuItem.underlineSelectionBackground", "TabbedPane.hoverColor",
+                "TabbedPane.focusColor", "TabbedPane.buttonHoverBackground");
+        colors(pressed, "Button.pressedBackground", "ToggleButton.pressedBackground", "Button.toolbar.pressedBackground",
+                "ToggleButton.toolbar.pressedBackground", "TabbedPane.buttonPressedBackground");
+        colors(disabledBackground, "Button.disabledSelectedBackground", "ToggleButton.disabledSelectedBackground");
+        colors(text, "Button.hoverForeground", "Button.pressedForeground", "Button.focusedForeground",
+                "ToggleButton.hoverForeground", "ToggleButton.pressedForeground", "ToggleButton.focusedForeground");
+        colors(border, "Component.borderColor", "Component.disabledBorderColor", "Button.borderColor",
+                "Button.startBorderColor", "Button.endBorderColor", "Button.disabledBorderColor", "ToggleButton.borderColor",
+                "ComboBox.borderColor", "ComboBox.buttonSeparatorColor", "ComboBox.buttonDisabledSeparatorColor",
+                "Spinner.borderColor", "Spinner.buttonSeparatorColor", "Spinner.buttonDisabledSeparatorColor",
+                "Separator.foreground", "Table.gridColor", "TableHeader.bottomSeparatorColor", "TableHeader.cellBorderColor",
+                "ToolBar.separatorColor", "PopupMenu.borderColor", "MenuBar.borderColor", "ToolTip.borderColor",
+                "TabbedPane.contentAreaColor", "Tree.hash", "ToolBar.floatingForeground", "ToolBar.dockingForeground");
+        colors(accent, "Component.focusColor", "Component.focusedBorderColor", "Component.accentColor", "Component.linkColor",
+                "Button.focusedBorderColor", "Button.hoverBorderColor", "ToggleButton.focusedBorderColor",
+                "TabbedPane.underlineColor", "TabbedPane.inactiveUnderlineColor", "Tree.selectionBorderColor",
+                "List.cellFocusColor", "Table.cellFocusColor");
+        for (String prefix : new String[]{"CheckBox.icon", "RadioButton.icon"}) {
+            put(prefix + ".background", surface); put(prefix + ".borderColor", border);
+            put(prefix + ".selectedBackground", accent); put(prefix + ".selectedBorderColor", accent);
+            put(prefix + ".checkmarkColor", onAccent); put(prefix + ".hoverBackground", hover);
+            put(prefix + ".pressedBackground", pressed); put(prefix + ".focusedBackground", hover);
+            put(prefix + ".hoverBorderColor", accent); put(prefix + ".pressedBorderColor", accent);
+            put(prefix + ".focusedBorderColor", accent); put(prefix + ".hoverSelectedBackground", accent);
+            put(prefix + ".pressedSelectedBackground", accent); put(prefix + ".focusedSelectedBackground", accent);
+            put(prefix + ".disabledBackground", disabledBackground); put(prefix + ".disabledBorderColor", border);
+            put(prefix + ".disabledCheckmarkColor", disabledText);
+        }
+        colors(text, "ComboBox.buttonArrowColor", "Spinner.buttonArrowColor", "ScrollBar.buttonArrowColor",
+                "Menu.icon.arrowColor", "Tree.icon.expandedColor", "Tree.icon.collapsedColor", "Table.sortIconColor");
+        colors(accent, "ComboBox.buttonHoverArrowColor", "ComboBox.buttonPressedArrowColor", "Spinner.buttonHoverArrowColor",
+                "Spinner.buttonPressedArrowColor", "CheckBoxMenuItem.icon.checkmarkColor", "RadioButtonMenuItem.icon.checkmarkColor");
+        colors(disabledText, "ComboBox.buttonDisabledArrowColor", "Spinner.buttonDisabledArrowColor",
+                "ScrollBar.buttonDisabledArrowColor", "Menu.icon.disabledArrowColor");
+        colors(muted, "Menu.acceleratorForeground", "MenuItem.acceleratorForeground", "CheckBoxMenuItem.acceleratorForeground",
+                "RadioButtonMenuItem.acceleratorForeground", "TabbedPane.closeForeground");
+        colors(text, "Menu.acceleratorSelectionForeground", "MenuItem.acceleratorSelectionForeground",
+                "CheckBoxMenuItem.acceleratorSelectionForeground", "RadioButtonMenuItem.acceleratorSelectionForeground");
+
+        // Default/focused buttons must retain a readable caption in every state.
+        colors(primary, "Button.default.background", "Button.default.startBackground", "Button.default.endBackground",
+                "Button.default.focusedBackground", "Button.default.borderColor", "Button.default.startBorderColor", "Button.default.endBorderColor");
         colors(primaryHover, "Button.default.hoverBackground", "Button.default.hoverBorderColor");
-        UIManager.put("Button.default.pressedBackground", primaryPressed);
-        colors(color(0xFFFFFF), "Button.default.foreground", "Button.default.focusedForeground",
-                "Button.default.hoverForeground", "Button.default.pressedForeground");
+        put("Button.default.pressedBackground", primaryPressed);
+        colors(onPrimary, "Button.default.foreground", "Button.default.focusedForeground", "Button.default.hoverForeground", "Button.default.pressedForeground");
         colors(accent, "Button.default.focusColor", "Button.default.focusedBorderColor");
-        UIManager.put("ProgressBar.foreground", color(gray ? 0x587386 : light ? 0xC9AA37 : 0xD5BF60));
-        UIManager.put("ProgressBar.background", border);
-        UIManager.put("TabbedPane.selectedBackground", surface);
-        UIManager.put("Component.arc", 10);
-        UIManager.put("Button.arc", 12);
-        UIManager.put("TextComponent.arc", 8);
-        UIManager.put("ScrollBar.thumbArc", 999);
-        UIManager.put("ScrollBar.thumbInsets", new Insets(2, 2, 2, 2));
-        UIManager.put("ScrollBar.width", 12);
-        UIManager.put("Component.focusWidth", 1);
-        UIManager.put("Button.margin", new Insets(4, 9, 4, 9));
-        UIManager.put("TabbedPane.tabHeight", 28);
-        UIManager.put("TabbedPane.tabSelectionHeight", 3);
-        UIManager.put("TabbedPane.contentSeparatorHeight", 1);
-        UIManager.put("Table.showHorizontalLines", false);
-        UIManager.put("Table.showVerticalLines", false);
-        UIManager.put("Table.intercellSpacing", new java.awt.Dimension(0, 1));
+        put("ProgressBar.foreground", color(gray ? 0x587386 : light ? 0xC9AA37 : 0x8AD0B6));
+        put("ProgressBar.selectionForeground", light ? onPrimary : onAccent); put("ProgressBar.background", light ? border : disabledBackground);
+        colors(accent, "Slider.trackValueColor", "Slider.thumbColor");
+        colors(border, "Slider.trackColor", "Slider.disabledTrackColor", "Slider.disabledThumbColor", "Slider.tickColor");
+        put("ScrollBar.thumb", color(gray ? 0x929DA6 : light ? 0xADB7A9 : 0x65737C));
+        colors(muted, "ScrollBar.hoverThumbColor", "ScrollBar.pressedThumbColor");
+        put("TabbedPane.selectedBackground", surface); put("TabbedPane.disabledUnderlineColor", disabledText);
+        put("TitledBorder.border", new BorderUIResource.LineBorderUIResource(border));
+        put("ToolTip.border", new BorderUIResource.CompoundBorderUIResource(new BorderUIResource.LineBorderUIResource(border),
+                new BorderUIResource.EmptyBorderUIResource(4, 6, 4, 6)));
+
+        put("Component.arc", 10); put("Button.arc", 12); put("TextComponent.arc", 8);
+        put("ScrollBar.thumbArc", 999); put("ScrollBar.thumbInsets", new Insets(2, 2, 2, 2)); put("ScrollBar.width", 12);
+        put("Component.focusWidth", 1); put("Button.margin", new Insets(4, 9, 4, 9));
+        put("TabbedPane.tabHeight", 28); put("TabbedPane.tabSelectionHeight", 3); put("TabbedPane.contentSeparatorHeight", 1);
+        put("Table.showHorizontalLines", false); put("Table.showVerticalLines", false);
+        put("Table.intercellSpacing", new java.awt.Dimension(0, 1));
     }
 }

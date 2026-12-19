@@ -1,0 +1,32 @@
+[
+  {
+    "path": "Sorisomun_Complete.dls",
+    "bytes": 40995288,
+    "sha256": "08bafbd9a2700aa1d36161b7bffceb041ed3ec1545e182effc82669b5ad58f76"
+  },
+  {
+    "path": "Spirit/MSXspirit01.dls",
+    "bytes": 75996822,
+    "sha256": "f004dce793a5c6257ac360cf21b0294c61b6cefc112a817d3d7c376beb41d155"
+  },
+  {
+    "path": "Spirit/MSXspirit02.dls",
+    "bytes": 82361478,
+    "sha256": "d11f6bcc92fa0a21ccebc65de43205f96ca0a5c186828a696058a35423dbdfe1"
+  },
+  {
+    "path": "Spirit/MSXspirit03.dls",
+    "bytes": 86667922,
+    "sha256": "3413e70dca3a677b435b8d36a70720232b3f3ff8721057292632ede38b183608"
+  },
+  {
+    "path": "Spirit/MSXspirit04.dls",
+    "bytes": 94250678,
+    "sha256": "64d10b8ce38c0c8e1ea0b733926c8e9d2418ee141d0ec08498d3c69bfc2873df"
+  },
+  {
+    "path": "Spirit/MSXspirit05.dls",
+    "bytes": 29651594,
+    "sha256": "b519e17c4319fd7b40e89cdf773b362e55170f4b71e9487607478000c8c1813c"
+  }
+]

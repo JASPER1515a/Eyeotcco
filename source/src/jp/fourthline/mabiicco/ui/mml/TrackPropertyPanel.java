@@ -6,7 +6,6 @@ package jp.fourthline.mabiicco.ui.mml;
 
 import static jp.fourthline.mabiicco.AppLanguage.text;
 
-import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Frame;
 import java.util.ArrayList;
@@ -21,6 +20,7 @@ import javax.swing.JLabel;
 import javax.swing.JTextField;
 import javax.swing.JSlider;
 import javax.swing.JSpinner;
+import javax.swing.UIManager;
 
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.ui.IMMLManager;
@@ -179,9 +179,9 @@ public final class TrackPropertyPanel extends JPanel {
 	}
 
 	public void showDialog(Frame parentFrame) {
-		int status = JOptionPane.showConfirmDialog(parentFrame, 
+		int status = JOptionPane.showConfirmDialog(parentFrame,
 				this,
-				AppResource.appText("track_property"), 
+				AppResource.appText("track_property"),
 				JOptionPane.OK_CANCEL_OPTION,
 				JOptionPane.PLAIN_MESSAGE);
 
@@ -275,9 +275,10 @@ public final class TrackPropertyPanel extends JPanel {
 			ss1.accept(tick);
 			try {
 				sandTrack.generate();
-				o.setForeground(Color.BLACK);
+				o.setForeground(UIManager.getColor("Label.foreground"));
 			} catch (MMLExceptionList | MMLVerifyException e) {
-				o.setForeground(Color.RED);
+				o.setForeground(UIManager.getColor("Eyeotcco.error") != null
+						? UIManager.getColor("Eyeotcco.error") : UIManager.getColor("Label.foreground"));
 			}
 		}
 
@@ -313,9 +314,10 @@ public final class TrackPropertyPanel extends JPanel {
 			ss2.accept(tick);
 			try {
 				sandTrack.generate();
-				o.setForeground(Color.BLACK);
+				o.setForeground(UIManager.getColor("Label.foreground"));
 			} catch (MMLExceptionList | MMLVerifyException e) {
-				o.setForeground(Color.RED);
+				o.setForeground(UIManager.getColor("Eyeotcco.error") != null
+						? UIManager.getColor("Eyeotcco.error") : UIManager.getColor("Label.foreground"));
 			}
 		}
 	}

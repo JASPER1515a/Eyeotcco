@@ -21,6 +21,7 @@ import java.util.OptionalInt;
 
 import javax.swing.JTabbedPane;
 import javax.swing.TransferHandler;
+import javax.swing.UIManager;
 
 import jp.fourthline.mabiicco.midi.MabiDLS;
 
@@ -53,9 +54,10 @@ public final class TrackTabbedPane extends JTabbedPane implements DragGestureLis
 			int y = rect.height;
 			int[] xPoints = { x-4, x+4, x, x, x };
 			int[] yPoints = { 0, 0, 4, y, 4 };
-			g.setColor(Color.CYAN);
+			Color accent = UIManager.getColor("Eyeotcco.accent");
+			g.setColor(accent != null ? accent : getForeground());
 			g.fillPolygon(xPoints, yPoints, xPoints.length);
-			g.setColor(Color.BLUE);
+			g.setColor(getForeground());
 			g.drawPolygon(xPoints, yPoints, xPoints.length);
 		}
 	}

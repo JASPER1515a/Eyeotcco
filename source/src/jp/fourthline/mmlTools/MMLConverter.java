@@ -24,16 +24,55 @@ public class MMLConverter {
 	}
 
 	public String convertMML(List<MMLEventList> list) throws MMLExceptionList {
-		MMLTickTable.getInstance().tableInvSwitch(useTable);
-		String mml = null;
-		try {
-			mml = getGenericMMLStrings(list);
-		} catch (Exception e) {
-			throw e;
-		} finally {
-			MMLTickTable.getInstance().tableInvSwitch(null);
+		// A background character count must not change the live editor's duration table.
+		try (var scope = MMLTickTable.getInstance().useThreadTable(useTable == null ? Switch.FULL : useTable)) {
+			List<MMLEventList> baselineParts = MobileExportOptimizer.copyParts(list, false);
+			String[] baseline;
+			try { baseline = getGenericMMLStrings(baselineParts); }
+			catch (MMLExceptionList failure) {
+				// Preserve caller-side part identity so validation can still locate failed notes.
+				List<MMLExceptionList.Entry> errors = new ArrayList<>();
+				for (var entry : failure.getErr()) {
+					MMLEventList relation = entry.getRelationPart();
+					for (int i = 0; i < baselineParts.size(); i++)
+						if (baselineParts.get(i) == relation) { relation = list.get(i); break; }
+					errors.add(new MMLExceptionList.Entry(relation, entry.getNote(), entry.getException()));
+				}
+				throw new MMLExceptionList(errors);
+			}
+			if (baseline == null) return null;
+			if (useTable == Switch.MB) {
+				if (!verifyGroup(list, baseline)) return null;
+				if (MobileExportOptimizer.hasNotationTies(list)) {
+					try {
+						String[] candidate = getGenericMMLStrings(MobileExportOptimizer.copyParts(list, true));
+						if (candidate != null && verifyGroup(list, candidate)) {
+							for (int i = 0; i < baseline.length; i++) baseline[i] =
+									MobileExportOptimizer.chooseShorter(list.get(i), baseline[i], candidate[i]);
+						}
+					} catch (MMLExceptionList | RuntimeException ignored) {
+						// Some valid stored tie decompositions cannot be regenerated as a whole.
+						// Keep the valid baseline when the optional compact candidate fails.
+					}
+				}
+				if (!verifyGroup(list, baseline)) return null;
+			}
+			List<String> nonempty = new ArrayList<>();
+			for (String part : baseline) if (!part.isEmpty()) nonempty.add(part);
+			return "MML@" + String.join(",", nonempty) + ";";
 		}
-		return mml;
+	}
+
+	private static boolean verifyGroup(List<MMLEventList> expected, String[] codes) {
+		if (expected.size() != codes.length) return false;
+		List<MMLEventList> parsed = new ArrayList<>();
+		for (int i = 0; i < codes.length; i++) {
+			MMLEventList part = new MMLEventList(codes[i]);
+			if (!MobileExportOptimizer.sameNotes(expected.get(i), part, false)
+					|| !MobileExportOptimizer.usesMobileLengths(codes[i])) return false;
+			parsed.add(part);
+		}
+		return MobileExportOptimizer.sameGroupTempo(expected, parsed);
 	}
 
 	private String optimize(String mml) {
@@ -69,8 +108,8 @@ public class MMLConverter {
 	 * @return
 	 * @throws MMLExceptionList 
 	 */
-	private String getGenericMMLStrings(List<MMLEventList> eventList) throws MMLExceptionList {
-		StringBuilder sb = new StringBuilder();
+	private String[] getGenericMMLStrings(List<MMLEventList> eventList) throws MMLExceptionList {
+		String[] parts = new String[eventList.size()];
 		var errList = new ArrayList<MMLExceptionList.Entry>();
 		List<MMLTempoEvent> localTempoList = !eventList.isEmpty() ? new ArrayList<>(eventList.get(0).getGlobalTempoList()) : List.of();
 
@@ -84,12 +123,7 @@ public class MMLConverter {
 				if (!verify(t, mml)) {
 					return null;
 				}
-				if (mml.length() > 0) {
-					if (sb.length() > 0) {
-						sb.append(',');
-					}
-					sb.append( mml );
-				}
+				parts[i] = mml;
 			}
 		} catch (MMLExceptionList e) {
 			errList.addAll(e.getErr());
@@ -97,8 +131,6 @@ public class MMLConverter {
 		if (!errList.isEmpty()) {
 			throw new MMLExceptionList(errList);
 		}
-		sb.insert(0, "MML@");
-		sb.append(";");
-		return sb.toString();
+		return parts;
 	}
 }

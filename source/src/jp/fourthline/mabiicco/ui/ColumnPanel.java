@@ -51,7 +51,7 @@ import jp.fourthline.mmlTools.core.MMLException;
 public final class ColumnPanel extends JPanel implements MouseListener, MouseMotionListener, IViewTargetMarker {
 	private static final long serialVersionUID = -6609938350741425221L;
 
-	private static final ColorSet BEAT_BORDER_COLOR = ColorSet.create(new Color(0.4f, 0.4f, 0.4f), new Color(128, 128, 128));
+	private static final ColorSet BEAT_BORDER_COLOR = ColorSet.create(new Color(0.4f, 0.4f, 0.4f), new Color(0x71808A));
 	private static final Color TEMPO_MAKER_FILL_COLOR = new Color(0.4f, 0.8f, 0.8f);
 	private static final Color MAKER_FILL_COLOR = new Color(0.2f, 0.8f, 0.2f);
 	private static final Color TIME_SIGNATURE_FILL_COLOR = new Color(255, 165, 0);
@@ -165,7 +165,7 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 		int width = getWidth();
 		var oldStroke = g.getStroke();
 		g.setStroke(dashStroke);
-		g.setColor(Color.GRAY);
+		g.setColor(ColorSet.isDark() ? BEAT_BORDER_COLOR.get() : Color.GRAY);
 		g.drawLine(0, DRAW_HEIGHT, width, DRAW_HEIGHT);
 		g.setStroke(oldStroke);
 

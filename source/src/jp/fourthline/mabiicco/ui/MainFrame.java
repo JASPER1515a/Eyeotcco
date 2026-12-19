@@ -33,6 +33,7 @@ import jp.fourthline.mabiicco.ui.editor.SwingDialog;
 import jp.fourthline.mabiicco.tie.EyeotccoIcon;
 import jp.fourthline.mabiicco.tie.ScoreValidationDialog;
 import jp.fourthline.mabiicco.ui.PianoRollView.PaintMode;
+import jp.fourthline.mabiicco.ui.color.GrayNoteTone;
 import jp.fourthline.mabiicco.ui.editor.EditTool;
 import jp.fourthline.mabiicco.ui.editor.NoteAlign;
 
@@ -417,6 +418,9 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		menuBar.add(settingMenu);
 		settingMenu.add(createLanguageMenu(appProperties.language, listener));
 		UIUtils.createGroupMenu(settingMenu, "ui.top_ui_size", appProperties.topUiScale);
+		JMenuItem trackPanelSettings = new JMenuItem(TrackPanelSettingsDialog.TITLE);
+		trackPanelSettings.addActionListener(e -> TrackPanelSettingsDialog.show(this));
+		settingMenu.add(trackPanelSettings);
 		// 表示に関わる設定
 		UIUtils.createGroupMenu(settingMenu, "menu.noteHeight", appProperties.pianoRollNoteHeight);
 		UIUtils.createGroupMenu(settingMenu, "menu.scale_color", appProperties.scaleColor);
@@ -428,6 +432,14 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		createCheckMenu(settingMenu, "view.showAllVelocity", appProperties.showAllVelocity);
 		createCheckMenu(settingMenu, "view.velocity", appProperties.viewVelocityLine);
 		UIUtils.createGroupMenu(settingMenu, "ui.laf", appProperties.laf);
+		JMenu grayNotes = new JMenu(text("Gray mode note colors", "그레이모드 노트 색상", "グレーモードの音符色"));
+		ButtonGroup grayNoteGroup = new ButtonGroup();
+		for (GrayNoteTone tone : GrayNoteTone.values()) {
+			JRadioButtonMenuItem item = new JRadioButtonMenuItem(tone.toString(), appProperties.grayNoteTone.get() == tone);
+			item.addActionListener(e -> { appProperties.grayNoteTone.set(tone); repaint(); });
+			grayNoteGroup.add(item); grayNotes.add(item);
+		}
+		settingMenu.add(grayNotes);
 		createCheckMenu(settingMenu, "ui.scale_disable", appProperties.uiscaleDisable);
 		UIUtils.createGroupMenu(settingMenu, "ui.scroll_follow_mode", appProperties.scrollFollowMode);
 		settingMenu.add(new JSeparator());

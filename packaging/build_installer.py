@@ -279,8 +279,11 @@ def build(src, output):
         for i,(key,name,value) in enumerate(assoc_rows):
             add("Registry",[(f"Assoc{i}",1,key,name,value,"Integration")])
         add("Icon",[("EyeotccoIcon.exe",m.Binary(str(src/"app/Eyeotcco.ico")))])
+        # Non-advertised shortcuts use the launcher's embedded icon at its stable
+        # install path. Avoid a product-version-specific Windows Installer icon
+        # cache reference; retain the Icon row for Add/Remove Programs only.
         add("Shortcut",[("StartMenu","ProgramMenuFolder","Eyeotcco","Integration",exe,None,
-                         "MMI Editor",None,"EyeotccoIcon.exe",0,1,"INSTALLDIR")])
+                         "MMI Editor",None,None,None,1,"INSTALLDIR")])
         # All user-authored files and settings are outside the MSI file table.
         for directory in dir_ids.values():
             add("RemoveFile",[("Rm"+directory,"Integration",None,directory,2)])

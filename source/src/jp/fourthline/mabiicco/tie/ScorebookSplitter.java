@@ -19,6 +19,7 @@ import jp.fourthline.mmlTools.MMLBuilder;
 import jp.fourthline.mmlTools.MMLEventList;
 import jp.fourthline.mmlTools.MMLExceptionList;
 import jp.fourthline.mmlTools.MMLNoteEvent;
+import jp.fourthline.mmlTools.MobileExportOptimizer;
 import jp.fourthline.mmlTools.MMLScore;
 import jp.fourthline.mmlTools.MMLTempoEvent;
 import jp.fourthline.mmlTools.Measure;
@@ -59,7 +60,7 @@ public final class ScorebookSplitter {
                     "パートあたりの文字数上限は1～2400です。"));
             if (maxPages < 1 || maxPages > 20) throw new IllegalArgumentException(text("The page limit per scorebook must be between 1 and 20.", "악보집의 장수 제한은 1~20입니다.", "楽譜集のページ数上限は1～20です。"));
         }
-        public static Options defaults() { return new Options(2400, 20, false, false); }
+        public static Options defaults() { return new Options(2400, 20, true, false); }
     }
     /** partIndex is the selected source slot; tick is absolute in the original score. */
     public record Warning(int partIndex, int tick, String message) {}
@@ -287,12 +288,10 @@ public final class ScorebookSplitter {
             sourceProblems.addAll(part.problems);
         }
         if (!sourceProblems.isEmpty()) return failure(sources, bookPartCounts, sourceProblems);
-        // Use the existing validation lock because the inverse duration table is global.
+        // Keep validation serialized; the duration table is local to this worker.
         synchronized (ScoreValidation.class) {
             MMLTickTable table = MMLTickTable.getInstance();
-            MMLTickTable.Switch previous = table.getTableInvSwitch();
-            try {
-                table.tableInvSwitch(MMLTickTable.Switch.MB);
+            try (var scope = table.useThreadTable(MMLTickTable.Switch.MB)) {
                 Planner planner = new Planner(score, sources, bookPartCounts, options, cancelled);
                 return cutTicks == null ? planner.run() : planner.runAtCuts(cutTicks);
             } catch (CancellationException ex) {
@@ -301,7 +300,7 @@ public final class ScorebookSplitter {
                 return failure(sources, bookPartCounts, text("Could not split the scorebook. Check the source notes, time signatures, and tempos before recalculating.",
                         "악보집 분할을 완료하지 못했습니다. 원본 악보의 음표·박자·템포 설정을 확인한 뒤 다시 계산하세요.",
                         "楽譜集を分割できませんでした。元の音符、拍子、テンポを確認して再計算してください。"));
-            } finally { table.tableInvSwitch(previous); }
+            }
         }
     }
 
@@ -1196,6 +1195,25 @@ public final class ScorebookSplitter {
 
         private String renderPart(MMLEventList crop, List<MMLTempoEvent> tempos, List<MMLEventList> related,
                 int initialTempo, int duration) throws MMLException, MMLExceptionList {
+            List<MMLTempoEvent> beforeTempos = copyTempos(tempos);
+            String baseline = renderPartNotation(crop, tempos, related, initialTempo, duration);
+            if (!MobileExportOptimizer.hasNotationTies(List.of(crop))) return baseline;
+            try {
+                List<MMLTempoEvent> candidateTempos = copyTempos(beforeTempos);
+                String candidate = renderPartNotation(MobileExportOptimizer.copyPart(crop, true), candidateTempos,
+                        MobileExportOptimizer.copyParts(related, true), initialTempo, duration);
+                // Shared tempo delegation must be identical before mixing results across parts.
+                if (MobileExportOptimizer.sameTempoEvents(tempos, candidateTempos))
+                    return MobileExportOptimizer.chooseShorter(crop, baseline, candidate);
+            } catch (MMLException | MMLExceptionList | RuntimeException ignored) {
+                // A compact alternative may expose an unrepresentable total duration (e.g.55 ticks).
+                // The already verified original decomposition remains valid.
+            }
+            return baseline;
+        }
+
+        private String renderPartNotation(MMLEventList crop, List<MMLTempoEvent> tempos, List<MMLEventList> related,
+                int initialTempo, int duration) throws MMLException, MMLExceptionList {
             String raw = MMLBuilder.create(crop).setNoTempoVZeroCombine().toMMLStringMusicQ(tempos, related);
             int used = new MelodyParser(raw).getLength();
             if (used > duration) throw new RenderFailure("PAGE_LENGTH", text("The converted part extends beyond the cut. Check note and tempo placement.",
@@ -1234,36 +1252,15 @@ public final class ScorebookSplitter {
             for (int i = 0; i < before.size(); i++) {
                 var a = before.get(i); var b = after.get(i);
                 if (a.getNote() != b.getNote() || a.getTickOffset() != b.getTickOffset() || a.getTick() != b.getTick()
-                        || a.getVelocity() != b.getVelocity() || a.isTieToNext() != b.isTieToNext())
+                        || a.getVelocity() != b.getVelocity() || a.isTieToNext() != b.isTieToNext()
+                        || !Objects.equals(a.getTuningBase(), b.getTuningBase()))
                     throw new RenderFailure("NOTE_VERIFY", text("A note's pitch, start, duration, volume, or slur changed during conversion. Check the note.",
                             "변환 전후의 음높이·시작 위치·길이·음량 또는 이음줄이 다릅니다. 해당 음표를 확인하세요.",
                             "変換前後で音高、開始位置、長さ、音量、スラーのいずれかが変わりました。該当音符を確認してください。"),
                             a.getTickOffset(), a.getEndTick(), a);
-                if (!b.getPreservedTieOffsets().containsAll(a.getPreservedTieOffsets())
-                        && (exactTieNotationSupported(a) || b.getPreservedTieOffsets().size() < a.getPreservedTieOffsets().size()))
-                    throw new RenderFailure("TIE_VERIFY", text("An internal slur changed during conversion. Check the note's slurs.",
-                            "음표 안의 이음줄 표기가 변환 전후에 달라졌습니다. 해당 음표의 이음줄을 확인하세요.",
-                            "音符内のスラー表記が変換前後で変わりました。該当音符のスラーを確認してください。"),
-                            a.getTickOffset(), a.getEndTick(), a);
+                // Internal offsets describe editable same-pitch notation, not a new articulation.
+                // Export can repartition these durations; real ties/slurs and tuning are checked above.
             }
-        }
-        /** Keep every legal original notation boundary. Only the existing renderer's
-         * repair of unrenderable same-pitch subdivisions may move boundaries, and
-         * the caller still requires at least the original number of '&' marks.
-         */
-        private static boolean exactTieNotationSupported(MMLNoteEvent note) {
-            int previous = 0;
-            List<Integer> boundaries = new ArrayList<>(note.getPreservedTieOffsets());
-            boundaries.add(note.getTick());
-            try {
-                for (int end : boundaries) {
-                    MMLTicks length = new MMLTicks("c", end - previous);
-                    if (note.getTuningBase() == null) length.toMMLText();
-                    else length.toMMLTextByBase(note.getTuningBase());
-                    previous = end;
-                }
-                return true;
-            } catch (MMLException failure) { return false; }
         }
         private void verifyTempos(List<String> parts, int duration, List<MMLTempoEvent> expectedTempos) {
             TreeMap<Integer, Integer> actual = new TreeMap<>();

@@ -5,6 +5,7 @@
 package jp.fourthline.mabiicco.midi;
 
 import java.io.IOException;
+import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -485,6 +486,15 @@ public final class InstClass {
 		} catch (Exception e) {
 			e.printStackTrace();
 			throw new IOException("loadDLS: " + name);
+		}
+	}
+
+	/** File-backed samples keep the large original Spirit set out of the Java heap. */
+	static List<InstClass> loadDLS(File file) throws IOException {
+		try {
+			return loadSoundBank(MidiSystem.getSoundbank(file), true);
+		} catch (Exception e) {
+			throw new IOException("loadDLS: " + file.getName(), e);
 		}
 	}
 

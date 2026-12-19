@@ -112,13 +112,18 @@ public final class MabiIcco {
 		mainFrame.setTransferHandler(new FileTransferHandler(dispatcher));
 		splash.updateProgress("", 100);
 		dispatcher.setMainFrame(mainFrame).initialize();
+		// Show the empty editor first. Recovery and file arguments are deferred until
+		// the update decision finishes, so no loaded score is closed for an update.
+		mainFrame.setVisible(true);
+		splash.dispose();
+		if (jp.fourthline.mabiicco.tie.StartupUpdate.checkBeforeOpening(mainFrame, dispatcher::prepareUpdateExit)) {
+			System.exit(jp.fourthline.mabiicco.tie.StartupUpdate.INSTALL_EXIT_CODE);
+			return;
+		}
 		if (dispatcher.recoveryCheck()) {
 		} else if (args.length > 0) {
 			startOpen(dispatcher, args[0]);
 		}
-		mainFrame.setVisible(true);
-		splash.dispose();
-
 		dls.getWavout().startDataLine();
 		java.awt.EventQueue.invokeLater(() -> jp.fourthline.mabiicco.ui.ReleaseNotes.show(mainFrame, true));
 	}
@@ -198,7 +203,7 @@ public final class MabiIcco {
 			}
 		}
 
-		return dls.getAvailableInstByInstType(InstType.MAIN_INST_LIST).length > 0;
+		return dls.hasSelectedMainInstrument();
 	}
 
 	public static void main(String[] args) {

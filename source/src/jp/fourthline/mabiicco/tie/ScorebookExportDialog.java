@@ -248,7 +248,7 @@ public final class ScorebookExportDialog extends JDialog {
         if (saved != null) restoreAssignments(parts, saved, score.getTrackList(), view.getDocumentRebuildKey());
         var first = new MMLScore.ScorebookPlan(true, saved != null && saved.multiple(),
                 saved == null ? 3 : saved.scoreCount(), saved == null ? 2400 : saved.charLimit(),
-                saved != null && saved.allowNopt(), saved != null && saved.allowSustainSplit(), cuts);
+                saved == null || saved.allowNopt(), saved != null && saved.allowSustainSplit(), cuts);
         view.commitScorebookPlan(first, captureAssignments(parts, score.getTrackList()).stream()
                 .map(SavedTrack::assignments).toList());
     }
@@ -406,7 +406,7 @@ public final class ScorebookExportDialog extends JDialog {
         private final JButton assignAutomatically = new JButton(text("Assign by track", "트랙별 자동 배정", "トラック別に自動割り当て"));
         private final JComboBox<String> book = new JComboBox<>();
         private final JButton selectSounding = new JButton(text("Select all parts with notes", "음표 있는 파트 모두 선택", "音符のあるパートをすべて選択"));
-        private final JCheckBox allowNopt = new JCheckBox(text("Use note numbers to reduce characters", "음 번호로 글자 수 줄이기", "音程番号を使って文字数を削減"));
+        private final JCheckBox allowNopt = new JCheckBox(text("Use note numbers to reduce characters", "음 번호로 글자 수 줄이기", "音程番号を使って文字数を削減"), true);
         private final JCheckBox allowSustainSplit = new JCheckBox(text("Allow cuts within held notes or slurs (reattack on next page)",
                 "긴 음·이음줄 도중 분할 허용 (다음 장에서 다시 발음)",
                 "長い音やスラーの途中で分割を許可（次のページで再発音）"));

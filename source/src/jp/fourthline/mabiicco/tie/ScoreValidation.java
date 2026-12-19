@@ -228,10 +228,7 @@ public final class ScoreValidation {
     /** Selected instrument parts, together, with exactly the mobile converter and option. */
     public static synchronized ExportResult validateMobileExport(MMLScore score, List<MMLEventList> selectedParts,
             boolean allowNopt) {
-        var table = MMLTickTable.getInstance();
-        Switch previous = table.getTableInvSwitch();
-        try { return mobileExport(score, selectedParts, allowNopt); }
-        finally { table.tableInvSwitch(previous); }
+        return mobileExport(score, selectedParts, allowNopt);
     }
 
     private static ExportResult mobileExport(MMLScore score, List<MMLEventList> selectedParts, boolean allowNopt) {
@@ -311,8 +308,7 @@ public final class ScoreValidation {
         List<MMLEventList> parts = detachedParts(source);
         if (parts.isEmpty()) return null;
         List<MMLTempoEvent> tempos = new ArrayList<>(parts.get(0).getGlobalTempoList());
-        MMLTickTable.getInstance().tableInvSwitch(Switch.MB);
-        try {
+        try (var scope = MMLTickTable.getInstance().useThreadTable(Switch.MB)) {
             for (int i = 0; i < parts.size(); i++) {
                 List<MMLEventList> related = new ArrayList<>();
                 for (int n = 1; n < parts.size(); n++) related.add(parts.get((i + n) % parts.size()));
@@ -330,7 +326,7 @@ public final class ScoreValidation {
             }
         } catch (MMLExceptionList | RuntimeException failure) {
             // Do not promote a diagnostic-only conversion problem to a guessed location.
-        } finally { MMLTickTable.getInstance().tableInvSwitch(null); }
+        }
         return null;
     }
 

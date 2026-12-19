@@ -29,6 +29,7 @@ import javax.swing.JRadioButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JScrollPane;
+import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 
 import jp.fourthline.mabiicco.AppResource;
@@ -54,6 +55,7 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 
 	private final Dimension prefSize = new Dimension(480, 420);
 	private final JLabel outputTextCountLabel = new JLabel();
+	private final JLabel outputLimitLabel = new JLabel();
 	private String outputText;
 	private JButton fileExportButton;
 	private JButton copyButton;
@@ -80,8 +82,8 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 	private void initializePanel(List<MMLTrack> trackList) {
 		setLayout(new BorderLayout());
 		JPanel buttonPanel = new JPanel();
-		JPanel p = new JPanel();
-		p.setLayout(null);
+		JPanel p = new JPanel(new BorderLayout(0, 8));
+		p.setBorder(new EmptyBorder(10, 12, 8, 12));
 
 		// button panel (south)
 		fileExportButton = new JButton(AppResource.appText("mml.export.file"));
@@ -111,8 +113,7 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 
 		// track table (center)
 		JScrollPane scrollPane = new JScrollPane();
-		scrollPane.setBounds(12, 10, 422, 229);
-		p.add(scrollPane);
+		p.add(scrollPane, BorderLayout.CENTER);
 
 		UIUtils.dialogCloseAction(dialog);
 
@@ -133,8 +134,10 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 		table = new PartListTable(trackList, true, 6, false);
 		scrollPane.setViewportView(table);
 
-		outputTextCountLabel.setBounds(22, 242, 422, 24);
-		p.add(outputTextCountLabel);
+		JPanel counts = new JPanel(new java.awt.GridLayout(2, 1, 0, 4));
+		counts.add(outputTextCountLabel);
+		counts.add(outputLimitLabel);
+		p.add(counts, BorderLayout.SOUTH);
 
 		table.setDefaultEditor(Object.class, null);
 		table.addPropertyChangeListener(t -> updateText());
@@ -144,12 +147,13 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 		optionPanel.setLayout(new BoxLayout(optionPanel, BoxLayout.Y_AXIS));
 		optionPanel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createEmptyBorder(2, 20, 2, 20), optionPanel.getBorder()));
 		optionPanel.add(allowNopt);
+		allowNopt.setSelected(true);
 		allowNopt.setFocusable(false);
 		allowNopt.addActionListener(t -> updateText());
 		var wP = new JPanel(new BorderLayout());
 		wP.add(formatPanel, BorderLayout.CENTER);
 		wP.add(optionPanel, BorderLayout.SOUTH);
-	
+
 		// panel
 		add(buttonPanel, BorderLayout.SOUTH);
 		add(p, BorderLayout.CENTER);
@@ -172,16 +176,13 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 
 	private String lengthText(String mml) {
 		StringBuilder sb = new StringBuilder();
-		if (mml.startsWith("MML@")) {
-			mml = mml.replaceAll(";", "");
-			var t = mml.substring(4).split(",");
-			for (int i = 0; i < t.length; i++) {
+		var lengths = MobileExportLimit.partLengths(mml);
+			for (int i = 0; i < lengths.length; i++) {
 				if (i != 0) {
 					sb.append(", ");
 				}
-				sb.append(t[i].length());
+				sb.append(lengths[i]);
 			}
-		}
 		return sb.toString();
 	}
 
@@ -198,11 +199,27 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 			boolean valid = exportIssues.stream().noneMatch(issue -> issue.severity() == ScoreValidation.Severity.ERROR);
 			errDetailButton.setEnabled(!exportIssues.isEmpty());
 			outputTextCountLabel.setText(valid ? lengthText(outputText) : text("Export error — click Show error location", "내보내기 오류 — 오류 위치 보기를 누르세요", "書き出しエラー：エラー位置を表示してください"));
+			var lengths = MobileExportLimit.partLengths(outputText);
+			var over = new java.util.ArrayList<String>();
+			for (int i = 0; i < lengths.length; i++) if (lengths[i] > MobileExportLimit.MAX_CHARACTERS)
+				over.add(Integer.toString(i + 1));
+			boolean fits = MobileExportLimit.canExport(outputText);
+			String limitMessage = !over.isEmpty()
+					? text("Part %s exceeds 2,400. Split it into scorebook pages.", "%s번 탭이 2,400자를 넘습니다. 악보집에서 분할해 주세요.", "%s パートが2400文字を超えます。楽譜集で分割してください。")
+							.formatted(String.join(", ", over))
+					: text("Actual copied characters · up to 2,400 per part", "실제 복사 글자 수 · 탭마다 최대 2,400자", "実際のコピー文字数・各パート2400文字まで");
+			outputLimitLabel.setText(limitMessage);
+			outputLimitLabel.setToolTipText(limitMessage);
+			var errorColor = UIManager.getColor("Eyeotcco.error");
+			outputLimitLabel.setForeground(over.isEmpty() || errorColor == null
+					? UIManager.getColor("Label.foreground") : errorColor);
 
 			// 出力できるものがない場合は出力系ボタンを無効にする
-			boolean b = !list.isEmpty() && !outputText.equals("MML@;") && (outputText.length() > 0) && valid;
+			boolean b = !list.isEmpty() && fits && valid;
 			fileExportButton.setEnabled(b);
 			copyButton.setEnabled(b);
+			fileExportButton.setToolTipText(over.isEmpty() ? null : limitMessage);
+			copyButton.setToolTipText(over.isEmpty() ? null : limitMessage);
 		}
 	}
 
@@ -226,6 +243,7 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 	}
 
 	private void exportFileMMLTrack() {
+		if (!MobileExportLimit.canExport(outputText) || exportIssues.stream().anyMatch(i -> i.severity() == ScoreValidation.Severity.ERROR)) return;
 		boolean loop = true;
 		File file = fileSupplier.get();
 		while (loop && (file != null)) {
@@ -250,6 +268,7 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 	}
 
 	private void exportClipboardMMLTrack() {
+		if (!MobileExportLimit.canExport(outputText) || exportIssues.stream().anyMatch(i -> i.severity() == ScoreValidation.Severity.ERROR)) return;
 		MMLOutputPanel.copyToClipboard(parentFrame, outputText, AppResource.appText("mml.output.done"));
 	}
 

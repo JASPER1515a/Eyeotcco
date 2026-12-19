@@ -1,85 +1,58 @@
-# 이엇꼬 1.6 베타 (1.6.0)
+# 이엇꼬 1.6.1 Windows 베타
 
 ## 한국어
 
-이엇꼬 1.6 베타 · 1.5.5에서 달라진 점
+이엇꼬 1.6.1 · 시작 시 업데이트 확인과 편집 화면 개선
 
-새 기능
+- Windows 설치형 앱은 시작할 때 빈 악보에서 업데이트를 먼저 확인합니다. 새 버전이 있으면 ‘업데이트가 있습니다! 업데이트를 진행할까요?’ 창에서 ‘확인’을 눌렀을 때만 다운로드와 설치를 진행합니다.
+- ‘취소’하거나 창을 닫으면 현재 버전을 계속 사용합니다. 이후 악보 작업을 마치고 일반 종료해도 업데이트가 예약 실행되지 않습니다. 계속 사용할 때는 복구할 악보와 실행할 때 지정한 악보를 기존 순서대로 엽니다.
+- 모바일 내보내기에서 같은 음의 타이 표기를 재조합해 더 짧은 후보를 비교합니다. 원본 편집 정보를 유지하고, 연주 결과 검증을 통과한 더 짧은 출력만 사용합니다. 각 탭의 실제 출력은 2,400자 한도를 확인합니다.
+- 하단을 간결한 카드로 줄여 피아노롤 공간을 넓혔습니다. 멜로디·화음1·화음2의 모바일 출력 글자 수를 표시하며, 오른쪽에서 ‘기존 구성으로 전환’과 표시 설정을 사용할 수 있습니다. 폭·높이·글자 및 컨트롤 크기를 조절하고, 카드를 두 번 클릭해 MML을 편집할 수 있습니다. 최종 내보내기의 선택 범위와 템포 배치에 따라 글자 수는 달라질 수 있습니다.
+- 버튼이나 도구 창을 사용한 뒤 스페이스바를 누르면 버튼이 다시 눌리던 포커스 문제를 수정했습니다.
+- 다크 모드의 글자·입력란·테두리·선택·비활성 표시와 피아노롤 색상을 함께 조정했습니다. 그레이 모드에서는 노트를 그레이톤 또는 선명한 기본색으로 선택할 수 있습니다.
+- 소리소문 스튜디오의 음원팩과 PC판 마비노기의 스피릿 음원팩을 함께 설치합니다. 1.6.1 최초 실행 때 ‘소리소문 + 스피릿 음원팩’ 또는 ‘기존 음원팩’을 한 번 선택하면 다음 실행에도 유지됩니다. 현재 설정에 Test5·Test6·Test7의 선택 완료 기록이 있으면 다시 묻지 않습니다. 새 설치에서 ‘기존 음원팩’을 고르면 이전 시험판의 음원 설정을 찾아 이어받습니다.
+- 하단의 ‘PC판 마비노기 악보 편집’을 켜면 스피릿 악기를 사용하고, 해제하면 선택한 모바일 음원팩으로 돌아갑니다. 작성한 악보의 악기 번호와 노트는 유지합니다.
+- 새 시작 메뉴 바로가기는 설치된 실행 파일의 아이콘을 사용해 업데이트 후 아이콘이 비어 보이는 원인을 줄였습니다. 이미 고정된 오래된 바로가기의 캐시는 Windows에 남을 수 있습니다.
+- 기존 코드 반주·베이스·스윙·악보 이미지 가져오기와 V0 무음 구간 재생 기능을 유지합니다.
 
-- 트랙 → 코드 반주 입력에서 1~8마디의 코드 진행과 반복 횟수를 정할 수 있습니다. 각 마디의 코드표에서 G → B7 → Em → Dm → G처럼 원하는 코드를 고르세요. 근음 표기 21개와 코드 표기 103종을 조합하고, 분수 코드와 직접 구성한 코드도 쓸 수 있습니다.
-- 팝 스트로크와 발라드 아르페지오 등 반주 리듬 28종을 추가했습니다. 한 번에 최대 세 음을 연주하고, 아르페지오에서는 구성음을 모두 사용합니다.
-- 새 리듬을 직접 찍거나 노트를 우클릭해 1~8마디를 ‘내 리듬’에 저장하세요. 한 파트를 고르면 세 음에 같은 리듬을, 두세 파트를 고르면 각각의 음에 해당 리듬을 적용합니다. ‘볼륨 통일’ 전후의 MML 글자 수도 비교할 수 있습니다.
-- 트랙 → 베이스 찍기에서 같은 코드 진행에 o1~o3 단음 베이스를 넣을 수 있습니다. 근음 연주와 워킹 베이스 등 주법 8종을 기본 리듬 15종 또는 저장한 리듬과 조합하세요.
-- Windows의 파일 → 악보 이미지 가져오기에서 PDF·JPG·PNG를 이 PC에서 읽어 편집 가능한 노트로 바꿉니다. 빠른 인식과 두 해상도를 대조하는 하이브리드 정밀 인식을 지원합니다. 첫 페이지의 템포와 스윙 표시를 확인하고, 안내된 마디는 원본과 대조해 주세요.
-- 편집 → 노트 스윙 전환에서 모든 트랙을 8분·16분음표 기준으로 변환합니다. 정박, 약한 스윙, 셋잇단 스윙, 점음표 스윙, 역스윙을 고를 수 있습니다. 노트 안정화는 박자에서 조금 어긋난 음을 정렬하고 짧은 음과 쉼표를 검사합니다.
+설치 안내
 
-편집과 재생 개선
+이 릴리스는 Windows x64용 공개 베타입니다. 음원팩을 포함해 설치 파일이 이전 자동업데이터의 512MiB 한도를 넘으므로 MSI를 한 번 직접 내려받아 설치해 주세요. 새 업데이트 확인 방식은 Windows 1.6.1 설치 후부터 적용됩니다. 기존 Windows·Mac의 공용 자동업데이트 채널은 1.6.0을 유지하며, 이 릴리스를 latest로 지정하지 않습니다. 사용자 악보와 개인 설정은 설치 파일에 포함하지 않습니다.
 
-- Alt를 누른 채 마우스 오른쪽 버튼으로 드래그한 후 기준 노트를 우클릭하세요. 같은 음이나 같은 볼륨을 선택하면 현재 파트의 지정 구간에만 적용됩니다. 빈 곳을 우클릭하면 구간이 해제됩니다.
-- 같은 구간에서 Shift+F5를 누르면 모든 트랙이 반복 재생됩니다. F5로 일시 정지하거나 이어 듣고 Esc로 종료하세요.
-- 악보 끝에 긴 V0 노트가 있어도 무음 구간이 끝날 때까지 재생됩니다.
-
-화면과 설정
-
-- 설정 → 화면 테마에 그레이 모드를 추가해 노트와 아이콘의 채도, 화면 밝기를 낮췄습니다. ‘음색 경계 안내 끄기’로 오른쪽 문구만 숨기고 경계선과 검사는 유지할 수 있습니다.
-- 창 크기와 위치, 최대화 상태를 복원합니다. 업데이트 후 처음 실행하면 이 안내가 열리며 도움말 → 업데이트 내역에서 다시 볼 수 있습니다.
-
-이엇꼬는 fourthline이 제작한 MabiIcco 기반 비공식 파생 버전입니다.
-
-문의·버그 신고는 없는별(깃허브)에게 보내 주세요. https://github.com/JASPER1515a/Eyeotcco/issues
+이엇꼬는 fourthline이 제작한 MabiIcco 기반 비공식 파생 버전입니다. 문의·버그 신고는 없는별에게 보내 주세요. https://github.com/JASPER1515a/Eyeotcco/issues
 
 ## English
 
-Eyeotcco 1.6 Beta · Changes since 1.5.5
+Eyeotcco 1.6.1 · Startup update confirmation and editor improvements
 
-New features
+- Installed Windows editions check for updates before opening scores. An available update is downloaded and installed only after you confirm the prompt. Cancel or close it to keep using the current version; ordinary exit never activates a queued installation. Score recovery and startup files open afterward when continuing.
+- Mobile export compares equivalent tie representations and uses only shorter candidates that pass playback validation. Each output tab checks the 2,400-character limit.
+- A shorter bottom panel leaves more room for the piano roll. Compact cards show mobile output lengths; the right-hand controls restore the original layout and adjust width, height and scale. Double-click a card to edit MML. Final export selections and tempo placement may change the counts.
+- Fixed button focus capturing Space after using a tool. Dark mode now coordinates text, fields, borders, selections and piano-roll colors. Gray mode offers grayscale or vivid note colors.
+- Includes Sorisomun Studio and PC Mabinogi Spirit soundpacks. On the first launch of 1.6.1, choose Sorisomun + Spirit or the existing soundpack once. A completed Test5, Test6 or Test7 choice in the current settings is retained. In a fresh installation, the existing-soundpack option can import sound settings from a previous test folder. The bottom-panel PC score option switches to Spirit without changing score notes or program numbers.
+- New Start-menu shortcuts use the installed launcher's icon. Windows may retain cached icons for older pinned shortcuts.
+- Existing accompaniment, bass, swing, sheet-image import and V0 silent-tail playback remain available.
 
-- In Track, build a chord progression of 1–8 bars and set its repeat count. Pick chords such as G → B7 → Em → Dm → G from each bar’s chart. Combine 21 root spellings with 103 chord labels, pick a different bass note or build a custom chord.
-- Choose from 28 accompaniment rhythms, including pop strumming and ballad arpeggios. Play up to three notes together or use every chord tone in an arpeggio.
-- Draw a rhythm or right-click notes to save 1–8 bars. Select one part to apply it to all three notes, or two or three parts to give each note its own rhythm. Compare MML lengths before and after setting a uniform volume.
-- Create single-note bass lines in o1–o3 from the same progression. Combine eight techniques, including root notes and walking bass, with 15 presets or a saved rhythm.
-- On Windows, File → Import sheet music turns PDF, JPG and PNG scores into editable notes on your PC. Choose Fast or Hybrid, which compares two resolutions. Review tempo and swing markings on the first page and check flagged bars against the original.
-- In Edit → Convert note swing, apply straight, light, triplet, dotted or reverse swing to all tracks using eighth or sixteenth notes. Stabilization aligns slightly displaced notes and checks short notes and rests.
+Installation
 
-Editing and playback
+This is a Windows x64 public beta. The bundled soundpacks make the installer larger than the old updater's 512MiB limit, so install this MSI manually once. The new confirmation flow applies after installing Windows 1.6.1. This release is not promoted to latest; the shared Windows/macOS automatic-update channel stays on 1.6.0. No personal scores or settings are packaged.
 
-- Hold Alt and drag with the right mouse button. Right-click a reference note to select matching pitches or volumes within that range in the current part. Right-click empty space to clear the range.
-- Press Shift+F5 to loop all tracks in that range, F5 to pause or resume and Esc to stop.
-- Playback now continues through the end of trailing silent V0 notes.
-
-Display and settings
-
-- Gray mode lowers screen brightness and mutes note and icon colors. Hide the timbre boundary labels on the right while keeping the lines and checks.
-- Window size, position and maximized state are restored. These notes appear on first launch after an update. Open Help → What's new to read them again.
-
-Eyeotcco is an unofficial derivative of MabiIcco by fourthline.
-
-Contact 없는별 on GitHub for questions and bug reports. https://github.com/JASPER1515a/Eyeotcco/issues
+Eyeotcco is an unofficial derivative of MabiIcco by fourthline. Support and bug reports: 없는별 — https://github.com/JASPER1515a/Eyeotcco/issues
 
 ## 日本語
 
-Eyeotcco 1.6 ベータ · 1.5.5 からの変更点
+Eyeotcco 1.6.1 · 起動時の更新確認と編集画面の改善
 
-新機能
+- Windowsインストール版は、楽譜を開く前の空の画面で更新を確認します。確認ボタンを押した場合のみダウンロードとインストールを開始します。キャンセルまたは確認画面を閉じた場合は現在の版を使い続け、通常終了時に更新を実行しません。その後、復元対象と起動時に指定した楽譜を開きます。
+- モバイル出力では同じ音のタイ表記を比較し、演奏結果の検証に合格した短い候補だけを使います。各出力タブの2,400文字制限を確認します。
+- 下部パネルを小さくしてピアノロールの表示領域を広げました。カードに出力文字数を表示し、右側から従来の構成に戻したり、幅・高さ・表示倍率を設定できます。カードのダブルクリックでMMLを編集できます。最終出力の選択範囲やテンポ配置によって文字数は変わる場合があります。
+- ツール使用後にスペースキーでボタンが再実行されるフォーカスの問題を修正しました。ダークモードの文字・入力欄・境界線・選択色・ピアノロールを調整し、グレーモードではノートのグレー表示と鮮明な通常色を選べます。
+- Sorisomun StudioとPC版マビノギのSpirit音源を同梱します。1.6.1初回起動時にSorisomun + Spiritまたは従来の音源を一度選択します。現在の設定にTest5・Test6・Test7の選択完了記録があれば再確認しません。新規インストールで従来の音源を選ぶと、以前の試験版フォルダーから音源設定を引き継げます。下部のPC楽譜編集設定でSpiritに切り替え、既存のノートと楽器番号は維持します。
+- 新しいスタートメニューのショートカットはインストール先の実行ファイルのアイコンを使います。以前に固定したショートカットのキャッシュはWindowsに残る場合があります。
+- コード伴奏・ベース・スウィング・楽譜画像取り込み・V0無音区間の再生機能を維持します。
 
-- トラックメニューで 1～8 小節のコード進行と繰り返し回数を指定できます。各小節のコード表で G → B7 → Em → Dm → G のように選べます。ルートの表記 21 通りとコード表記 103 種類を組み合わせ、分数コードや独自の構成音も指定できます。
-- ポップスのストロークやバラードのアルペジオなど、伴奏リズムを 28 種類追加しました。同時に鳴らせるのは最大 3 音で、アルペジオではすべての構成音を使います。
-- 1～8 小節のリズムを自分で入力したり、音符を右クリックして保存したりできます。1 パート選ぶと 3 音に同じリズムを、2～3 パート選ぶと各音に別々のリズムを適用します。音量を統一する前後の MML 文字数も比較できます。
-- 同じコード進行から o1～o3 の単音ベースを作成できます。ルート弾きやウォーキングベースなど 8 種類の奏法に、15 種類のリズムまたは保存したリズムを組み合わせます。
-- Windows では「ファイル → 楽譜画像を取り込む」で PDF・JPG・PNG を PC 上で編集可能な音符に変換できます。高速と、2 つの解像度で照合するハイブリッド高精度を選べます。先頭ページのテンポとスウィングの指示を確認し、表示された小節を原譜と照合してください。
-- 「編集 → 音符のスウィング変換」で全トラックを 8 分・16 分音符単位で変換します。ストレート、軽め、3 連符、付点、逆スウィングから選べます。音符の安定化で小さなずれを補正し、短い音符や休符をチェックします。
+インストール
 
-編集と再生の改善
+Windows x64向けの公開ベータです。音源を含むインストーラーが旧更新機能の512MiB制限を超えるため、今回のMSIは一度手動でインストールしてください。新しい更新確認方式はWindows 1.6.1のインストール後に適用されます。このリリースはlatestに指定せず、Windows/macOS共通の自動更新チャンネルは1.6.0のまま維持します。個人の楽譜や設定は配布物に含みません。
 
-- Alt を押しながらマウスの右ボタンでドラッグし、基準の音符を右クリックすると、現在のパートの指定範囲内で同じ音高や音量の音符を選べます。空白を右クリックすると範囲を解除できます。
-- Shift+F5 で指定範囲の全トラックを繰り返し再生し、F5 で一時停止・再開、Esc で停止します。
-- 曲の末尾に長い V0 の音符があっても、無音部分の最後まで再生します。
-
-表示と設定
-
-- グレーモードで画面の明るさと音符やアイコンの彩度を抑えました。音色境界の線とチェックを残したまま、右端の案内だけを隠せます。
-- ウィンドウの大きさ、位置、最大化状態を復元します。更新後の初回起動時にこの案内を表示します。「ヘルプ → 更新内容」から再度確認できます。
-
-Eyeotcco は fourthline 氏が制作した MabiIcco を基にした非公式の派生版です。
-
-お問い合わせ・不具合のご報告は GitHub の 없는별 までお願いします。https://github.com/JASPER1515a/Eyeotcco/issues
+本プログラムはfourthline氏が制作したMabiIccoをもとにした非公式の派生版です。お問い合わせ・不具合報告は配布元の없는별までお寄せください。https://github.com/JASPER1515a/Eyeotcco/issues

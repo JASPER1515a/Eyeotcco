@@ -26,8 +26,13 @@ public final class ColorSet implements Supplier<Color> {
 
 	private static boolean lightMode = true;
 	private static boolean grayMode;
+	private static boolean grayNotes = true;
 
 	public static boolean isGray() { return grayMode; }
+	public static boolean isDark() { return !lightMode; }
+	/** The note palette can stay vivid while the surrounding interface remains gray. */
+	public static boolean useGrayNotes() { return grayMode && grayNotes; }
+	public static void setGrayNotes(boolean value) { grayNotes = value; }
 
 	/** Keep hues recognizable, compress extremes and preserve transparency. */
 	public static Color muted(Color color) {

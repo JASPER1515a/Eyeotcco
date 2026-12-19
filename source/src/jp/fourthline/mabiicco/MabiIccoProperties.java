@@ -27,6 +27,7 @@ import jp.fourthline.mabiicco.ui.MMLSeqView.ScrollFollowMode;
 import jp.fourthline.mabiicco.ui.TimeBox;
 import jp.fourthline.mabiicco.ui.TopUiScale;
 import jp.fourthline.mabiicco.ui.color.ColorSet;
+import jp.fourthline.mabiicco.ui.color.GrayNoteTone;
 import jp.fourthline.mabiicco.ui.color.ScaleColor;
 import jp.fourthline.mabiicco.ui.editor.VelocityEditor.VelocityWidth;
 import jp.fourthline.mmlTools.MMLBuilder;
@@ -47,8 +48,10 @@ public final class MabiIccoProperties {
 
 	/** DLSファイル */
 	private static final String BUNDLED_DLS = "@bundled-soundbank";
+	private static final String SORISOMUN_DLS = "@sorisomun-soundbank";
 	private final String installedDlsPath = System.getProperty("eyeotcco.soundpack");
 	private final String bundledDlsPath = System.getProperty("eyeotcco.bundledSoundbank");
+	private final String sorisomunDlsPath = System.getProperty("eyeotcco.sorisomunSoundbank");
 	private final StringProperty dls_file = new StringProperty("app.dls_file", installedDlsPath == null && bundledDlsPath == null
 			? AppResource.appText("default.dls_file") : BUNDLED_DLS);
 
@@ -144,10 +147,18 @@ public final class MabiIccoProperties {
 
 	/** LAF */
 	public final EnumProperty<Laf> laf = new EnumProperty<>("ui.laf", Laf.values(), Laf.LIGHT, t -> ColorSet.update(t.isLight(), t == Laf.GRAY));
+	public final EnumProperty<GrayNoteTone> grayNoteTone = new EnumProperty<>("ui.gray_note_tone", GrayNoteTone.values(), GrayNoteTone.GRAYSCALE, t -> ColorSet.setGrayNotes(t == GrayNoteTone.GRAYSCALE));
 
 	/** UIスケールを100%に固定する */
 	public final Property<Boolean> uiscaleDisable = new BooleanProperty("ui.scale_disable", false);
 	public final EnumProperty<TopUiScale> topUiScale = new EnumProperty<>("ui.top_ui_size", TopUiScale.values(), TopUiScale.P100);
+	/** Compact mobile-export part summary; independent from piano roll and main toolbar scale. */
+	public final Property<Boolean> compactTrackPanel = new BooleanProperty("ui.track_panel.compact", true);
+	/** PC editing chooses Spirit without replacing the separately saved mobile soundpack. */
+	public final Property<Boolean> pcMabinogiEditing = new BooleanProperty("ui.pc_mabinogi_editing", false);
+	public final Property<Integer> trackPanelScale = new IntegerProperty("ui.track_panel.scale", 100, 75, 150);
+	public final Property<Integer> trackCardWidth = new IntegerProperty("ui.track_panel.card_width", 148, 110, 260);
+	public final Property<Integer> trackCardHeight = new IntegerProperty("ui.track_panel.card_height", 64, 64, 120);
 
 	/** Overlap mode */
 	/* 2023/04/19 のアップデートにより、重複音が問題なくできるようになったので固定値へ変更 */
@@ -266,11 +277,15 @@ public final class MabiIccoProperties {
 
 	private List<File> convertDLSList(String str) {
 		// A legacy editor or standalone installer can store the full pack path, including commas.
-		if (isPackPath(str)) str = BUNDLED_DLS;
+		if (isSorisomunPath(str)) str = SORISOMUN_DLS;
+		else if (isPackPath(str)) str = BUNDLED_DLS;
 		String[] filenames = str.split(",", DLSLoader.DLS_LOAD_LIMIT);
 		ArrayList<File> fileArray = new ArrayList<>();
 		for (String filename : filenames) {
-			if (BUNDLED_DLS.equals(filename) || isPackPath(filename)) {
+			if (SORISOMUN_DLS.equals(filename) || isSorisomunPath(filename)) {
+				// Keep an unavailable explicit selection; never silently substitute a different pack.
+				if (sorisomunDlsPath != null) fileArray.add(new File(sorisomunDlsPath));
+			} else if (BUNDLED_DLS.equals(filename) || isPackPath(filename)) {
 				File pack = currentPack();
 				if (pack != null) fileArray.add(pack);
 			} else if (filename.toLowerCase().endsWith(".dls")) {
@@ -280,13 +295,40 @@ public final class MabiIccoProperties {
 		return fileArray;
 	}
 
+	private boolean isSorisomunPath(String path) {
+		if (sorisomunDlsPath == null) return false;
+		try {
+			return new File(path).toPath().toAbsolutePath().normalize()
+					.equals(new File(sorisomunDlsPath).toPath().toAbsolutePath().normalize());
+		} catch (java.nio.file.InvalidPathException e) { return false; }
+	}
+
+	/** Bundle first, then either common game installation layout on any local drive. */
+	public List<File> getPcDlsFiles() {
+		String directory = System.getProperty("eyeotcco.spiritSoundbankDirectory");
+		if (directory == null) return List.of(); // The launcher explicitly enables this profile.
+		List<File> files = new ArrayList<>();
+		for (int i = 1; i <= 5; i++) {
+			String name = String.format(java.util.Locale.ROOT, "MSXspirit%02d.dls", i);
+			File bundled = new File(directory, name);
+			if (bundled.isFile()) { files.add(bundled); continue; }
+			if (!System.getProperty("os.name", "").startsWith("Windows")) continue;
+			for (String layout : List.of("Nexon/Mabinogi/mp3/", "Nexon/Library/mabinogi/appdata/mp3/")) {
+				List<File> available = new DLSLoader(List.of(new File(layout + name))).getFileList();
+				if (!available.isEmpty()) { files.add(available.get(0)); break; }
+			}
+		}
+		return files;
+	}
+
 	public void setDlsFile(List<File> fileArray) {
 		if (fileArray != null) {
 			StringBuilder sb = new StringBuilder();
 			if (fileArray.size() > 0) {
 				for (File file : fileArray) {
 					// The app can be renamed, relocated, or installed in a path containing commas.
-					sb.append(isPackPath(file.getPath()) ? BUNDLED_DLS : file.getPath()).append(',');
+					sb.append(isSorisomunPath(file.getPath()) ? SORISOMUN_DLS
+							: isPackPath(file.getPath()) ? BUNDLED_DLS : file.getPath()).append(',');
 				}
 				sb.deleteCharAt(sb.length()-1);
 			}
@@ -434,6 +476,20 @@ public final class MabiIccoProperties {
 		@Override
 		protected String stringValue(String v) {
 			return v == null ? defaultValue : v;
+		}
+	}
+
+	private final class IntegerProperty extends AbstractProperty<Integer> {
+		private final int min, max;
+		private IntegerProperty(String name, int value, int min, int max) {
+			super(name, value, null); this.min = min; this.max = max;
+		}
+		@Override protected Integer parseValue(String str) {
+			try { return Math.max(min, Math.min(max, Integer.parseInt(str))); }
+			catch (NumberFormatException e) { return defaultValue; }
+		}
+		@Override protected String stringValue(Integer value) {
+			return Integer.toString(value == null ? defaultValue : Math.max(min, Math.min(max, value)));
 		}
 	}
 

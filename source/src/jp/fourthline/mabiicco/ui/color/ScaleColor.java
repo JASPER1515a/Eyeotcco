@@ -39,10 +39,11 @@ public enum ScaleColor implements SettingButtonGroupItem {
 	}
 
 	public static final Color BORDER_COLOR = new Color(0.6f, 0.6f, 0.6f); // 境界線用
+	public static Color borderColor() { return ColorSet.isDark() ? new Color(0x45565F) : BORDER_COLOR; }
 
 	private interface ColorConstants {
-		ColorSet wKeyColor = ColorSet.create(new Color(0.9f, 0.9f, 0.9f), Color.decode("#AAAAAA")); // 白鍵盤用
-		ColorSet bKeyColor = ColorSet.create(new Color(0.8f, 0.8f, 0.8f), Color.decode("#666666")); // 黒鍵盤用
+		ColorSet wKeyColor = ColorSet.create(new Color(0.9f, 0.9f, 0.9f), Color.decode("#2E383E")); // 白鍵盤用
+		ColorSet bKeyColor = ColorSet.create(new Color(0.8f, 0.8f, 0.8f), Color.decode("#252D32")); // 黒鍵盤用
 		ColorSet[] keyMajorColors = new ColorSet[] {
 				wKeyColor, bKeyColor,   // B, B-
 				wKeyColor, bKeyColor,   // A, A-
