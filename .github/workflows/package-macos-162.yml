@@ -1,0 +1,236 @@
+name: Package and verify Eyeotcco 1.6.2 for macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/package-macos-162.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eyeotcco-stage-macos-162
+  cancel-in-progress: false
+env:
+  GENERIC_SHA: ca7e7067e72068fddac7b45649b0875d1ff1ae92139cf63c19b3598de8e3a5bd
+jobs:
+  prepare:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A draft release is visible only to users with write access. No checkout here.
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+      asset_id: ${{ steps.draft.outputs.asset_id }}
+    steps:
+      - name: Fetch the pinned common ZIP from the 1.6.2 draft
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -e '[.[] | select(.tag_name=="v1.6.2")] | select(length==1 and .[0].draft==true) | .[0]' > draft.json
+          release=$(jq -er '.id | numbers' draft.json)
+          asset=$(jq -er --arg digest "sha256:$GENERIC_SHA" '
+            [.assets[] | select(.name=="Eyeotcco-1.6.2-macOS.zip" and .state=="uploaded"
+              and .size==293131333 and (.digest==null or .digest==$digest))]
+            | select(length==1) | .[0].id | numbers' draft.json)
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > generic.zip
+          echo "$GENERIC_SHA  generic.zip" | sha256sum -c -
+          printf 'release_id=%s\nasset_id=%s\n' "$release" "$asset" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: common-162
+          path: generic.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  native:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            prior_sha: 3419c424f101a4d7b6fe47ed0d0ef24c5fc6b54768edcedf4ca698221e11074e
+          - runner: macos-15-intel
+            arch: x86_64
+            prior_sha: de504bae9c359270c491a5b0af7894ba29983a0d0c64409a13323e077f501457
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      ARCH: ${{ matrix.arch }}
+      PRIOR_SHA: ${{ matrix.prior_sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: common-162
+      - name: Verify the common ZIP, source version and previous signed app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(tr -d '\r\n' < VERSION)" = 1.6.2
+          origin="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$origin/v1.6.1/Eyeotcco-1.6.1-macOS-$ARCH.zip" -o old.zip
+          printf '%s  generic.zip\n%s  old.zip\n' "$GENERIC_SHA" "$PRIOR_SHA" | shasum -a 256 -c -
+      - name: Reuse the native launcher and runtime and verify the packaged app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir old new verify mac-tests packages
+          ditto -x -k old.zip old
+          ditto -x -k generic.zip new
+          prior="old/Eyeotcco-1.6.1-macOS/Eyeotcco.app"
+          app="new/Eyeotcco-1.6.2-macOS/Eyeotcco.app"
+          oldc="$prior/Contents"; c="$app/Contents"
+          test "$(plutil -extract CFBundleVersion raw "$oldc/Info.plist")" = 1.6.1
+          test "$(plutil -extract CFBundleVersion raw "$c/Info.plist")" = 1.6.2
+          test "$(plutil -extract CFBundleShortVersionString raw "$c/Info.plist")" = 1.6.2
+          test "$(plutil -extract CFBundleIdentifier raw "$c/Info.plist")" = io.github.jasper1515a.eyeotcco
+          codesign --verify --deep --strict "$prior"
+          echo "1884b4f9ae2bf6f52452cca60bca989029ef1e1fd94452344bc399aa097d8fb8  $c/Resources/app/Eyeotcco.jar" | shasum -a 256 -c -
+          unzip -p "$c/Resources/app/Eyeotcco.jar" eyeotcco/RELEASE.md | cmp - RELEASE.md
+          cmp "$oldc/Resources/updater/update-public.der" "$c/Resources/updater/update-public.der"
+          mv "$c/MacOS/Eyeotcco" "$c/Resources/Eyeotcco-launch.sh"
+          /bin/sh -n "$c/Resources/Eyeotcco-launch.sh"
+          ditto "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
+          ditto "$oldc/runtime" "$c/runtime"
+          # The copied launcher's old signature still binds the 1.6.1 Info.plist.
+          # Authenticate it against the already verified old app before signing the new bundle.
+          cmp "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
+          lipo "$c/MacOS/Eyeotcco" -verify_arch "$ARCH"
+          for f in "$c/runtime/bin/java" "$c/runtime/lib/server/libjvm.dylib"; do
+            lipo "$f" -verify_arch "$ARCH"
+            codesign --verify --strict "$f"
+          done
+          python3 - "$c/Resources/soundpack" <<'PY'
+          import json, sys, hashlib
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          banks = json.loads(Path("packaging/soundbanks.json").read_text())
+          assert len(banks) == 6
+          assert {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()} == {b["path"] for b in banks}
+          for b in banks:
+              path = root/b["path"]
+              assert path.stat().st_size == b["bytes"] and hashlib.sha256(path.read_bytes()).hexdigest() == b["sha256"]
+          PY
+          codesign --force --sign - --timestamp=none "$app"
+          codesign --verify --deep --strict "$app"
+          codesign --verify --strict "$c/MacOS/Eyeotcco"
+          archive="packages/Eyeotcco-1.6.2-macOS-$ARCH.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$(dirname "$app")" raw.zip
+          # Normalize to the ordinary ZIP layout accepted by the installed updater.
+          python3 - "$archive" <<'PY'
+          import shutil, sys, zipfile
+          with zipfile.ZipFile("raw.zip") as src, zipfile.ZipFile(sys.argv[1], "w") as dst:
+              for item in sorted(src.infolist(), key=lambda i:i.filename):
+                  node = zipfile.ZipInfo(item.filename, (2026, 12, 26, 0, 0, 0))
+                  node.create_system, node.external_attr = 3, item.external_attr
+                  node.compress_type = zipfile.ZIP_STORED if item.is_dir() else zipfile.ZIP_DEFLATED
+                  with src.open(item) as inp, dst.open(node, "w") as out:
+                      shutil.copyfileobj(inp, out, 1 << 20)
+          PY
+          cat > mac-tests/ArchiveProbe.java <<'JAVA'
+          import java.nio.file.Path;
+          class ArchiveProbe {
+              public static void main(String[] args) throws Exception {
+                  System.out.println(MacUpdateArchive.validate(Path.of(args[0])));
+              }
+          }
+          JAVA
+          "$JAVA_HOME/bin/javac" --release 17 -cp "$oldc/Resources/updater" -d mac-tests mac-tests/ArchiveProbe.java
+          "$oldc/runtime/bin/java" -cp "mac-tests:$oldc/Resources/updater" ArchiveProbe "$archive"
+          ditto -x -k "$archive" verify
+          actual="verify/Eyeotcco-1.6.2-macOS/Eyeotcco.app"
+          codesign --verify --deep --strict "$actual"
+          diff -qr "$oldc/runtime" "$actual/Contents/runtime"
+          cmp "$c/Resources/app/Eyeotcco.jar" "$actual/Contents/Resources/app/Eyeotcco.jar"
+          resource="$actual/Contents/Resources"
+          app="$resource/app"
+          cp="$app/Eyeotcco.jar:$app/MabiIcco.jar:$app/lib/flatlaf/*:$app/lib/commons-compress/*"
+          "$JAVA_HOME/bin/javac" -encoding UTF-8 --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -cp "$cp" -d mac-tests tests/MacRuntimeSmoke.java tests/MobileExportCompressionRegression.java tests/ChordPickerRegression.java tests/MacSoundpackSmoke.java tests/PcSoundProfileRegression.java
+          mkdir mac-tests/home
+          for cls in MacRuntimeSmoke MobileExportCompressionRegression jp.fourthline.mabiicco.ui.editor.ChordPickerRegression; do
+            "$actual/Contents/runtime/bin/java" "@$resource/java-options" -Djava.awt.headless=true "-Duser.home=$PWD/mac-tests/home" -cp "mac-tests:$cp" "$cls"
+          done
+          java_cmd=("$actual/Contents/runtime/bin/java" "@$resource/java-options" -Djava.awt.headless=true "-Duser.home=$PWD/mac-tests/home" -cp "mac-tests:$cp")
+          "${java_cmd[@]}" MacSoundpackSmoke "$actual"
+          "${java_cmd[@]}" jp.fourthline.mabiicco.midi.PcSoundProfileRegression "$PWD/$resource/soundpack/Sorisomun_Complete.dls" "$PWD/$resource/soundpack/Spirit"
+          test "$(stat -f '%z' "$archive")" -le 536870912
+          shasum -a 256 "$archive" | tee "$archive.sha256" >> "$GITHUB_STEP_SUMMARY"
+          stat -f '%z bytes' "$archive" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Eyeotcco-1.6.2-macOS-${{ matrix.arch }}
+          path: packages/Eyeotcco-1.6.2-macOS-${{ matrix.arch }}.zip*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  stage:
+    needs: [prepare, native]
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: Eyeotcco-1.6.2-macOS-*
+          merge-multiple: true
+          path: packages
+      - name: Attach verified native ZIPs to the original draft only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          COMMON_ID: ${{ needs.prepare.outputs.asset_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ && "$COMMON_ID" =~ ^[0-9]+$ ]]
+          check_draft() {
+            gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" |
+              jq -e --argjson id "$RELEASE_ID" --argjson common "$COMMON_ID" '
+                select(.id==$id and .tag_name=="v1.6.2" and .draft==true
+                  and any(.assets[]; .id==$common and .name=="Eyeotcco-1.6.2-macOS.zip" and .state=="uploaded"))' > draft.json
+          }
+          check_draft
+          for arch in arm64 x86_64; do
+            file="packages/Eyeotcco-1.6.2-macOS-$arch.zip"
+            test -f "$file" && test ! -L "$file" || exit 1
+            sha256sum "$file" | cmp - "$file.sha256"
+            test "$(stat -c %s "$file")" -le 536870912
+          done
+          for arch in arm64 x86_64; do
+            file="packages/Eyeotcco-1.6.2-macOS-$arch.zip"
+            name=${file##*/}
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            size=$(stat -c %s "$file")
+            check_draft
+            # A rerun may find its own verified ZIP. Never replace an existing asset.
+            if jq -e --arg name "$name" 'all(.assets[]; .name!=$name)' draft.json >/dev/null; then
+              gh release upload v1.6.2 "$file" --repo "$GITHUB_REPOSITORY"
+              check_draft
+            fi
+            asset=$(jq -er --arg name "$name" --arg digest "sha256:$digest" --argjson size "$size" '
+              [.assets[] | select(.name==$name and .state=="uploaded" and .size==$size
+                and (.digest==null or .digest==$digest))] | select(length==1) | .[0].id | numbers' draft.json)
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" |
+              sha256sum | grep -Fx "$digest  -"
+            printf '%s   %s bytes   SHA256 %s\n' "$name" "$size" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          check_draft
