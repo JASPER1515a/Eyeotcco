@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import jp.fourthline.mmlTools.MMLEventList;
+import jp.fourthline.mmlTools.core.MMLTickTable;
 import jp.fourthline.mmlTools.core.MMLTokenizer;
 
 /**
@@ -87,7 +88,7 @@ public final class MMLStringOptimizer {
 	}
 
 	private String cachedOptimize(int gen, boolean disableNopt) {
-		String key = gen + ":" + disableNopt + ":" + originalMML;
+		String key = MMLTickTable.getInstance().effectiveTable() + ":" + gen + ":" + disableNopt + ":" + originalMML;
 		String str = mmlCache.get(key);
 		if (str != null) {
 			return str;

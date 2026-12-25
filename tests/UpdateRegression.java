@@ -38,7 +38,9 @@ public final class UpdateRegression {
         preferences.laf.set(Laf.LIGHT);
         Laf.LIGHT.update();
         check(note.get().getRed() == 200 && note.get().getGreen() == 0, "restore light");
-        check(ReleaseNotes.content().contains("V0") && !ReleaseNotes.content().contains("## "), "localized release notes");
+        String notes = ReleaseNotes.content();
+        check(notes.contains(jp.fourthline.mabiicco.tie.EyeotccoBrand.class.getPackage().getImplementationVersion())
+                && notes.contains("MML") && !notes.contains("## "), "localized release notes for this build");
         for (String ext : List.of("pdf", "JPG", "Jpeg", "png")) check(SheetMusicImport.accepts(new File("a." + ext)), ext);
         check(!SheetMusicImport.accepts(new File("a.mmi")) && !SheetMusicImport.accepts(null), "other formats");
         var mark = new RecognitionReport();

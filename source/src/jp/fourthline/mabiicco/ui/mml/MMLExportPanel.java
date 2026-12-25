@@ -140,7 +140,9 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 		p.add(counts, BorderLayout.SOUTH);
 
 		table.setDefaultEditor(Object.class, null);
-		table.addPropertyChangeListener(t -> updateText());
+		table.getModel().addTableModelListener(event -> {
+			if (event.getColumn() == 0) updateText();
+		});
 
 		// Option
 		var optionPanel = UIUtils.createTitledPanel("mml.export.options");
@@ -174,21 +176,14 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 		}
 	}
 
-	private String lengthText(String mml) {
-		StringBuilder sb = new StringBuilder();
-		var lengths = MobileExportLimit.partLengths(mml);
-			for (int i = 0; i < lengths.length; i++) {
-				if (i != 0) {
-					sb.append(", ");
-				}
-				sb.append(lengths[i]);
-			}
-		return sb.toString();
+	private String lengthText(int[] lengths) {
+		var counts = new java.util.StringJoiner(", ");
+		for (int length : lengths) counts.add(Integer.toString(length));
+		return counts.toString();
 	}
 
 	private void updateText() {
 		var list = table.getCheckedEventList();
-		table.repaint();
 
 		if (sup != null) {
 			// Convert a detached copy of this exact selection. Validation must not
@@ -198,8 +193,9 @@ public final class MMLExportPanel extends JPanel implements ActionListener {
 			outputText = result.text() == null ? "" : result.text();
 			boolean valid = exportIssues.stream().noneMatch(issue -> issue.severity() == ScoreValidation.Severity.ERROR);
 			errDetailButton.setEnabled(!exportIssues.isEmpty());
-			outputTextCountLabel.setText(valid ? lengthText(outputText) : text("Export error — click Show error location", "내보내기 오류 — 오류 위치 보기를 누르세요", "書き出しエラー：エラー位置を表示してください"));
-			var lengths = MobileExportLimit.partLengths(outputText);
+			var lengths = valid ? MobileExportLimit.partLengths(outputText) : new int[0];
+			table.setMobilePartLengths(lengths);
+			outputTextCountLabel.setText(valid ? lengthText(lengths) : text("Export error — click Show error location", "내보내기 오류 — 오류 위치 보기를 누르세요", "書き出しエラー：エラー位置を表示してください"));
 			var over = new java.util.ArrayList<String>();
 			for (int i = 0; i < lengths.length; i++) if (lengths[i] > MobileExportLimit.MAX_CHARACTERS)
 				over.add(Integer.toString(i + 1));

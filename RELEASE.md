@@ -1,100 +1,49 @@
-# 이엇꼬 1.6.1 Windows · macOS 베타
+# 이엇꼬 1.6.2 베타 2
 
 ## 한국어
 
-이엇꼬 1.6.1 Windows · macOS 베타
+이엇꼬 1.6.2 베타 2
 
-악보 편집과 내보내기
+피아노롤
 
-- 하단 패널을 카드 형태로 줄여 피아노롤을 넓혔습니다. 카드를 더블클릭하면 MML을 편집할 수 있습니다. ‘패널 설정’에서 카드 폭과 높이, 글자와 버튼 크기를 조절하거나 ‘기존 구성으로 전환’을 눌러 이전 목록으로 돌아갈 수 있습니다.
-- 멜로디·화음1·화음2 카드에 파트별 글자 수를 표시합니다. 카드에 보이는 수치는 현재 악기의 3파트 기준입니다. 악보집이나 6파트로 내보낼 때는 템포 배치 등에 따라 달라질 수 있습니다. 내보내기 창에서 탭별로 실제 복사할 글자 수와 2,400자 제한을 확인하세요.
-- 모바일 MML을 내보낼 때 같은 음을 잇는 타이의 표기를 비교합니다. 연주 결과가 같고 글자 수가 줄어들 때만 짧은 표기를 사용합니다. 편집 중인 원본 악보는 그대로 유지됩니다.
-- 도구를 사용한 뒤 스페이스바를 누르면 직전에 누른 버튼이 다시 작동하던 문제를 고쳤습니다. 다크 모드의 글자와 입력란, 선택 영역과 피아노롤 색상을 조정했습니다. 그레이 모드에서는 노트 색상을 ‘그레이톤’과 ‘선명한 기본색’ 중에서 고를 수 있습니다.
+- 다크 모드에서 마디선을 박자선보다 밝게 표시합니다. 건반 옆에 옥타브 번호를 항상 표시합니다.
+- 하단 오른쪽 ‘노트 높이’에서 −와 + 버튼을 누르거나 원하는 높이를 고르세요. 6~24px 사이에서 2px씩 조절할 수 있습니다. 처음 사용할 때는 12px로 시작하며, 이전에 저장한 높이가 있으면 그대로 사용합니다.
 
-미리듣기 음원
+모바일 MML 내보내기
 
-소리소문 스튜디오 음원팩과 PC판 마비노기용 스피릿 음원팩이 함께 설치됩니다.
-
-- 처음 실행할 때 ‘소리소문 + 스피릿 음원팩’과 ‘기존 음원팩’ 중 하나를 선택하세요. 다음 실행에도 같은 음원팩을 사용합니다. 현재 설정에 시험판에서 선택한 기록이 있으면 다시 묻지 않습니다. 새로 설치한 경우에도 이전 시험판의 음원 설정을 찾으면 ‘기존 음원팩’으로 이어서 사용할 수 있습니다.
-- 하단의 ‘PC판 마비노기 악보 편집’을 켜면 스피릿 음원으로 악보를 미리 들을 수 있습니다. 해제하면 선택한 모바일 음원으로 돌아갑니다. 악보의 노트와 악기 번호는 바뀌지 않습니다.
-
-업데이트 안내
-
-- Windows 1.4.0~1.6.0 설치판은 업데이트를 내려받은 뒤 모든 창을 닫으면 1.6.1을 설치합니다. 이미 1.6.1을 설치했다면 다시 설치할 필요가 없습니다.
-- Windows 1.6.1부터는 새 버전이 있으면 악보를 열기 전에 업데이트할지 묻습니다. ‘확인’을 눌러야 다운로드와 설치가 시작됩니다. ‘취소’를 누르거나 창을 닫으면 복구할 악보와 실행 시 지정한 악보를 평소처럼 엽니다. 나중에 프로그램을 종료해도 업데이트는 설치되지 않습니다.
-- Mac은 실행할 때 업데이트를 확인합니다. 다운로드가 끝나면 악보를 저장하고 ⌘Q로 이엇꼬를 완전히 종료하세요. 모든 편집기가 종료된 뒤 업데이트가 설치됩니다.
-
-기타 안내
-
-- Windows 시작 메뉴에 새로 만드는 바로가기에는 프로그램 아이콘을 사용합니다. 이전에 고정한 바로가기에는 예전 아이콘이 남을 수 있습니다.
-- 코드 반주, 베이스, 스윙과 곡 끝의 V0 무음 구간 재생도 계속 지원합니다. 악보 이미지 가져오기는 Windows에서만 사용할 수 있습니다.
-
-이엇꼬는 fourthline이 제작한 MabiIcco를 기반으로 한 비공식 파생 버전입니다.
-문의·버그 신고는 없는별에게 보내 주세요.
-https://github.com/JASPER1515a/Eyeotcco/issues
+- ‘복사 글자 수’에는 선택한 파트가 클립보드에 들어갈 때의 길이가 표시됩니다. 파트 선택이나 N 명령 허용 설정을 바꾸면 다시 계산합니다.
+- 64분음표, 이음줄, 짧은 쉼표가 많은 구간에서 기본 음길이와 표기 방법을 함께 비교합니다. 음높이, 시작 위치, 길이, 볼륨, 이음줄, 튜닝, 템포를 확인한 뒤 더 짧은 표기를 적용합니다. 원본 악보는 그대로 유지됩니다.
+- 64분음표가 기본일 때는 ‘R32R.’를, 32분음표가 기본일 때는 ‘R16R.’를 ‘RRR.’로 줄일 수 있습니다. 박자와 템포가 그대로이고 최종 복사 글자 수가 줄어들 때만 적용합니다.
+- 한 탭이라도 2,400자를 넘으면 복사할 수 없습니다. 악보집에서 해당 파트를 분할해 주세요.
 
 ## 日本語
 
-Eyeotcco 1.6.1 Windows・macOS ベータ版
+Eyeotcco 1.6.2 ベータ 2
 
-楽譜の編集と書き出し
+ピアノロール
 
-- 下部パネルをコンパクトなカード表示にして、ピアノロールを広く使えるようにしました。カードをダブルクリックすると MML を編集できます。「パネル設定」でカードの幅と高さ、文字やボタンの大きさを調整できます。「従来の構成に切り替え」で元の一覧表示に戻せます。
-- 文字数は、選択中の楽器のメロディー・和音1・和音2の各カードに表示されます。楽譜集や 6 パートで書き出す場合、テンポ指定の位置などによって文字数が変わることがあります。書き出し画面で、各タブのコピー文字数が上限の 2,400 文字以内か確認してください。
-- モバイル用 MML の書き出し時に、同じ高さの音を結ぶタイの表記を比較します。演奏結果が同じで文字数が減る場合に限り、短い表記を使います。編集中の楽譜は変わりません。
-- ツールの使用後にスペースキーを押すと、直前のボタンが再び作動する問題を修正しました。ダークモードでは文字、入力欄、選択範囲、ピアノロールの配色を調整しました。グレーモードではノートの色を「グレートーン」と「鮮やかな標準色」から選べます。
+- ダークモードで小節線を拍の線より明るくしました。鍵盤の横にオクターブ番号を表示します。
+- 画面右下の「ノートの高さ」で、− と ＋ のボタンまたは一覧から 6〜24px の範囲で 2px ずつ調整できます。初期値は 12px です。保存済みの設定は引き継がれます。
 
-試聴用の音源
+モバイル用 MML の書き出し
 
-Sorisomun Studio の音源パックと PC 版「マビノギ」用の Spirit 音源パックがインストールされます。
-
-- 初回起動時に「ソリソムン + Spirit 音源パック」または「これまでの音源パック」を選んでください。選択内容は保存されます。試験版での選択が現在の設定に残っていれば、この画面は表示されません。新規インストール時も、以前の試験版の音源設定が見つかれば「これまでの音源パック」で引き継げます。
-- 下部の「PC版マビノギの楽譜を編集」をオンにすると、試聴用の音源が Spirit に切り替わります。オフにすると選択したモバイル用音源に戻ります。楽譜のノートや楽器番号は変わりません。
-
-更新について
-
-- Windows インストール版 1.4.0～1.6.0 では、更新ファイルのダウンロード後にすべてのウィンドウを閉じると 1.6.1 がインストールされます。すでに 1.6.1 をお使いの場合、再インストールは不要です。
-- Windows 版 1.6.1 以降は、起動時に新しいバージョンが見つかると、楽譜を開く前に確認画面が表示されます。「確認」を押すとダウンロードとインストールが始まります。「キャンセル」を押すか確認画面を閉じると、復元対象の楽譜や起動時に指定した楽譜が通常どおり開きます。その後アプリを終了しても更新は実行されません。
-- macOS 版は起動時に更新を確認します。ダウンロードが終わったら楽譜を保存し、⌘Q ですべてのエディターを終了すると、更新が適用されます。
-
-その他
-
-- Windows のスタートメニューに新しく作成するショートカットにはアプリのアイコンを使います。以前にピン留めしたショートカットには古いアイコンが残る場合があります。
-- コード伴奏、ベース、スウィング、曲末の V0 による無音部分の再生も引き続き利用できます。楽譜画像の取り込みは Windows 版のみ対応しています。
-
-Eyeotcco は fourthline 氏が開発した MabiIcco を基にした非公式の派生版です。
-お問い合わせや不具合のご報告は GitHub の 없는별 までお寄せください。
-https://github.com/JASPER1515a/Eyeotcco/issues
+- 「コピー文字数」に、選択した各パートのクリップボード出力の長さを表示します。パートの選択や N コマンドの設定を変更すると再計算します。
+- 64分音符やタイ、短い休符が多い箇所で、既定の音長と分割方法をまとめて比較します。音高、開始位置、長さ、音量、音のつながり、調律、テンポが変わらず、文字数が減る場合にのみ適用します。元の楽譜は変更しません。
+- 既定の音長が64分音符なら R32R. を、32分音符なら R16R. を RRR. に短縮できます。テンポと発音のタイミングが変わらず、コピーする文字数が減る場合にだけ適用します。
+- 1つでも 2,400 文字を超えるパートがあるとコピーできません。楽譜集で分割してください。
 
 ## English
 
-Eyeotcco 1.6.1 beta for Windows and macOS
+Eyeotcco 1.6.2 Beta 2
 
-Editing and export
+Piano roll
 
-- Compact cards in the bottom panel leave more room for the piano roll. Double-click a card to edit its MML. Use “Panel settings” to change the card width and height or the size of text and buttons. Select “Switch to classic layout” to restore the list view.
-- Character counts appear on the Melody, Harmony 1 and Harmony 2 cards for the current instrument. Counts may differ when exporting a scorebook or six parts because tempo commands can move between parts. Check each tab in the export window for the actual number of characters to copy and the 2,400-character limit.
-- Mobile MML export compares different ways of writing tied notes of the same pitch. It uses a shorter form only when playback stays the same. Your original score remains unchanged.
-- Pressing Space after using a tool no longer activates the last button you clicked. Dark mode now uses revised colors for text, input fields, selections and the piano roll. In Gray mode, choose “Gray tones” or “Vivid original colors” for notes.
+- In dark mode, bar lines are brighter than beat lines. Octave numbers stay visible beside the keyboard.
+- Use the buttons or the Note height list at the bottom right to choose 6–24 px in 2 px steps. The default is 12 px. Saved heights are preserved.
 
-Soundpacks for playback
+Mobile MML export
 
-The installer includes the “Sorisomun Studio” soundpack and the Spirit soundpack for the PC version of Mabinogi.
-
-- On first launch, choose “Sorisomun + Spirit soundpacks” or “Existing soundpack”. Eyeotcco remembers your choice and skips the prompt if your current settings already include a selection from a test build. On a fresh installation, choose “Existing soundpack” to import audio settings from a previous test build, if available.
-- Turn on “Edit PC Mabinogi scores” in the bottom panel to preview your score with Spirit. Turn it off to return to your selected mobile soundpack. Your notes and instrument numbers stay the same.
-
-Updates
-
-- Windows versions 1.4.0 through 1.6.0 install the downloaded update when you close all Eyeotcco windows. If you already have 1.6.1, you don’t need to reinstall it.
-- Starting with 1.6.1 on Windows, Eyeotcco checks for updates before opening your scores. If an update is available, select OK to download and install it. Select Cancel or close the prompt to open recovered scores and any files you specified at startup as usual. The update won’t install when you quit later.
-- On macOS, Eyeotcco checks for updates at launch. Once the download finishes, save your scores and quit all instances with ⌘Q to install the update.
-
-Other details
-
-- New Windows Start menu shortcuts use the app icon. Older pinned shortcuts may still show the previous icon.
-- Chord accompaniment, bass lines, swing and playback through silent V0 notes at the end of a score remain available. Sheet music image import is available only on Windows.
-
-Eyeotcco is an unofficial derivative of MabiIcco, originally developed by fourthline.
-For questions and bug reports, contact 없는별 on GitHub.
-https://github.com/JASPER1515a/Eyeotcco/issues
+- Copy length shows the clipboard character count for each selected part. Changing the selection or the N command option updates the counts.
+- For passages with 64th notes, ties or short rests, the exporter considers the default note length and alternative spellings together. It accepts a shorter result only after checking pitch, onset, duration, volume, articulation, tuning and tempo. Your original score stays intact.
+- The exporter can use “RRR.” for “R32R.” under L64 or “R16R.” under L32. It only applies the change when it saves space and preserves note timing and tempo changes.
+- If any tab exceeds 2,400 characters, split the part into scorebook pages before copying.

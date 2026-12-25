@@ -9,12 +9,15 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import jp.fourthline.mmlTools.core.MMLTokenizer;
+import jp.fourthline.mmlTools.core.MelodyParser;
+import jp.fourthline.mmlTools.core.MMLException;
+import jp.fourthline.mmlTools.core.ParserWarn3ML;
 
 /** Lossless, export-only alternatives. Never changes an editor's notation metadata. */
 public final class MobileExportOptimizer {
     private MobileExportOptimizer() {}
 
-    private static final Set<String> MOBILE_LENGTHS = Set.of(
+    static final Set<String> MOBILE_LENGTHS = Set.of(
             "1", "1.", "2", "2.", "4", "4.", "8", "8.", "16", "16.",
             "32", "32.", "64", "64.", "6", "12", "24", "48");
 
@@ -88,6 +91,18 @@ public final class MobileExportOptimizer {
         return true;
     }
 
+    /** Optimize the exact final spelling, after tempo placement and any scorebook padding. */
+    public static String compact(MMLEventList original, String baseline, boolean allowN) {
+        if (baseline.isEmpty()) return baseline;
+        try {
+            boolean tuning = original.getMMLNoteEventList().stream().anyMatch(MMLNoteEvent::isTuningNote);
+            String candidate = MobileLengthOptimizer.optimize(baseline, allowN, tuning);
+            return chooseShorter(original, baseline, candidate);
+        } catch (MMLException | ParserWarn3ML | RuntimeException ignored) {
+            return baseline;
+        }
+    }
+
     /** Select only shorter candidates that preserve original notes and the baseline's clock. */
     public static String chooseShorter(MMLEventList original, String baseline, String candidate) {
         if (candidate == null || candidate.length() >= baseline.length()) return baseline;
@@ -96,8 +111,9 @@ public final class MobileExportOptimizer {
             if (sameNotes(original, oldOutput, false) && sameNotes(original, newOutput, false)
                     && sameNotes(oldOutput, newOutput, true)
                     && sameTempoEvents(oldOutput.getGlobalTempoList(), newOutput.getGlobalTempoList())
+                    && new MelodyParser(baseline).getLength() == new MelodyParser(candidate).getLength()
                     && usesMobileLengths(candidate)) return candidate;
-        } catch (RuntimeException ignored) {
+        } catch (MMLException | RuntimeException ignored) {
             // An optional optimization cannot prevent an otherwise valid export.
         }
         return baseline;

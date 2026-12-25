@@ -9,6 +9,7 @@ import javax.imageio.ImageIO;
 import javax.sound.midi.*;
 import javax.swing.*;
 import jp.fourthline.mabiicco.MabiIccoProperties;
+import jp.fourthline.mabiicco.ActionDispatcher;
 import jp.fourthline.mabiicco.midi.*;
 import jp.fourthline.mmlTools.*;
 
@@ -67,6 +68,61 @@ public final class TrackPanelContainerRegression {
         // MMLSeqView owns a repeating playback timer. This standalone integration process has finished.
         System.exit(exit);
     }
+    private static void checkHeightControls(Path images) throws Exception {
+        var prefs = MabiIccoProperties.getInstance();
+        prefs.pianoRollNoteHeight.set(PianoRollView.NoteHeight.H8);
+        var dispatcher = ActionDispatcher.getInstance();
+        dispatcher.initialize();
+        var seq = new MMLSeqView(null);
+        // The full window requires a hardware audio line. Wire its actual menu, footer and action instead.
+        var target = ActionDispatcher.class.getDeclaredField("mmlSeqView");
+        target.setAccessible(true);
+        target.set(dispatcher, seq);
+        var menu = UIUtils.groupMenu("menu.noteHeight", prefs.pianoRollNoteHeight);
+        var controls = MainFrame.noteHeightPanel(menu);
+        JPanel frame = new JPanel(new BorderLayout());
+        frame.add(seq.getPanel(), BorderLayout.CENTER);
+        frame.add(controls, BorderLayout.SOUTH);
+        frame.setSize(1200, 700);
+        layout(frame);
+        var scroll = (JScrollPane)member(seq, "scrollPane");
+        var roll = (PianoRollView)member(seq, "pianoRollView");
+        var vp = scroll.getViewport();
+        var less = (JButton)controls.getComponent(1);
+        var size = (JComboBox<?>)controls.getComponent(2);
+        var more = (JButton)controls.getComponent(3);
+        require(less.getFont().canDisplayUpTo(less.getText()) == -1 && more.getFont().canDisplayUpTo(more.getText()) == -1,
+                "height buttons have visible symbols");
+        require("8px".equals(size.getSelectedItem()) && roll.getNoteHeight() == 8, "saved note height");
+        int half = vp.getHeight() / 2;
+        vp.setViewPosition(new Point(0, roll.convertNote2Y(48) + 4 - half));
+        more.doClick(0);
+        require(roll.getNoteHeight() == 10 && prefs.pianoRollNoteHeight.get() == PianoRollView.NoteHeight.H10
+                && menu.getItem(size.getSelectedIndex()).isSelected(), "footer updates menu and preference");
+        menu.getItem(PianoRollView.NoteHeight.H24.ordinal()).doClick(0);
+        require("24px".equals(size.getSelectedItem()) && !more.isEnabled(), "menu updates footer and maximum");
+        for (int i = size.getItemCount() - 1; i >= 0; i--) {
+            size.setSelectedIndex(i);
+            layout(frame);
+            int height = roll.getNoteHeight();
+            require(height == i * 2 + 6 && scroll.getVerticalScrollBar().getUnitIncrement() == height, "scale step");
+            require(vp.getViewPosition().y == scroll.getRowHeader().getViewPosition().y, "keyboard offset");
+            require(roll.convertY2Note(vp.getViewPosition().y + half) == 48, "center pitch at " + height);
+            require(roll.getHeight() == scroll.getRowHeader().getView().getHeight(), "keyboard and notes aligned");
+        }
+        require(!less.isEnabled(), "minimum height");
+        size.setSelectedIndex(PianoRollView.NoteHeight.H14.ordinal());
+        less.doClick(0);
+        require(roll.getNoteHeight() == 12 && new PianoRollView().getPreferredSize().height == roll.getTotalHeight(),
+                "new rolls immediately use the selected height");
+        if (images != null) {
+            layout(frame);
+            var image = new BufferedImage(frame.getWidth(), frame.getHeight(), BufferedImage.TYPE_INT_RGB);
+            var g = image.createGraphics(); frame.paint(g); g.dispose();
+            ImageIO.write(image, "png", images.resolve("note-height.png").toFile());
+        }
+        target.set(dispatcher, null);
+    }
     private static void check(Path images) throws Exception {
         var prefs = MabiIccoProperties.getInstance();
         MMLSeqView seq = new MMLSeqView(null); JPanel panel = seq.getPanel(); panel.setSize(1200, 700); layout(panel);
@@ -108,6 +164,8 @@ public final class TrackPanelContainerRegression {
             require(member(member(seq, "keyboardView"), "relativeInst") == expected, "keyboard range must follow the active sound source immediately");
             require(seq.getMMLScore().getTrack(0).getProgram() == 0, "changing the source must not rewrite the score program");
         }
+        setMidi("allLoaded", true);
+        checkHeightControls(images);
         System.out.println("Actual tabbed-pane heights: compact=" + compactHeight + ", legacy=200; piano-roll gain=" + (200 - compactHeight));
     }
 }

@@ -76,16 +76,15 @@ public final class MMLTickTable {
 		tickInvTableForMb = generateInvTable(new String[] { "1", "1.", "2", "2.", "4", "4.", "8", "8.", "16", "16.", "32", "32.", "64", "64.", "6", "12", "24", "48" });
 	}
 
-	IntMap<MMLPattern> getInvTable() {
+	/** Include the worker's scoped duration vocabulary in optimization cache keys. */
+	public Switch effectiveTable() {
 		Switch effective = threadTable.get();
 		if (effective == null) effective = tableInvSwitch;
-		if (effective != null) {
-			switch (effective) {
-			case FULL: return tickInvTable;
-			case MB:   return tickInvTableForMb;
-			}
-		}
-		return tickInvTable;
+		return effective == null ? Switch.FULL : effective;
+	}
+
+	IntMap<MMLPattern> getInvTable() {
+		return effectiveTable() == Switch.MB ? tickInvTableForMb : tickInvTable;
 	}
 
 	public Map<String, Integer> getTable() {

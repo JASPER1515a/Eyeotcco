@@ -19,8 +19,10 @@ import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
 import javax.swing.plaf.UIResource;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableCellRenderer;
 
+import jp.fourthline.mabiicco.AppLanguage;
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.midi.InstClass;
 import jp.fourthline.mabiicco.midi.MabiDLS;
@@ -43,6 +45,7 @@ public final class PartListTable extends JTable {
 				AppResource.appText("mml.output.textCount")
 		};
 		private final boolean checkBox;
+		private final boolean mobileExport;
 		private final boolean[] checkValue;
 		private final List<Object[]> dataList = new ArrayList<>();
 		private final List<MMLEventList> eventList = new ArrayList<>();
@@ -53,6 +56,8 @@ public final class PartListTable extends JTable {
 		private InCheckTableModel(List<MMLTrack> trackList, boolean checkBox, int maxCount, boolean includeSong) {
 			this.checkBox = checkBox;
 			this.maxCount = maxCount;
+			mobileExport = checkBox && !includeSong;
+			if (mobileExport) columnNames[5] = AppLanguage.text("Copy length", "복사 글자 수", "コピー文字数");
 			int trackIndex = 0;
 			for (MMLTrack track : trackList) {
 				InstClass inst = MabiDLS.getInstance().getInstByProgram(track.getProgram());
@@ -61,7 +66,7 @@ public final class PartListTable extends JTable {
 				boolean[] songExEnable = InstClass.getEnablePartByProgram(track.getSongProgram());
 				int num = trackIndex + 1;
 				var trackName = track.getTrackName();
-				var text = new MMLText().setMMLText( track.getMabiMML() );
+				var text = mobileExport ? null : new MMLText().setMMLText(track.getMabiMML());
 				for (int i = 0; i < instEnable.length; i++) {
 					if (!includeSong && i >= 3) continue;
 					if (instEnable[i] || songExEnable[i]) {
@@ -72,7 +77,7 @@ public final class PartListTable extends JTable {
 								((num > 0) ? trackName : ""),
 								((num > 0) || (i == 3) ? instName : ""),
 								partName,
-								text.getText(i).length()
+								mobileExport ? null : text.getText(i).length()
 						});
 						eventList.add(track.getMMLEventAtIndex(i));
 						num = 0;
@@ -85,6 +90,7 @@ public final class PartListTable extends JTable {
 
 		@Override
 		public Class<?> getColumnClass(int col){
+			if (mobileExport && col == 5) return Integer.class;
 			if (dataList.isEmpty()) return checkBox && col == 0 ? Boolean.class : Object.class;
 			return getValueAt(0, col).getClass();
 		}
@@ -154,7 +160,26 @@ public final class PartListTable extends JTable {
 			if (columnIndex != 0) {
 				return;
 			}
-			checkValue[rowIndex] = aValue.equals(Boolean.TRUE);
+			boolean selected = Boolean.TRUE.equals(aValue);
+			if (checkValue[rowIndex] == selected) return;
+			checkValue[rowIndex] = selected;
+			if (mobileExport) fireTableCellUpdated(rowIndex, columnIndex);
+		}
+
+		private void setMobilePartLengths(int[] lengths) {
+			if (!mobileExport || dataList.isEmpty()) return;
+			var rows = new ArrayList<Integer>();
+			for (int row = 0; row < checkValue.length; row++) {
+				dataList.get(row)[4] = null;
+				if (checkValue[row]) rows.add(row);
+			}
+			// An empty voice may carry tempo commands. Only skip empty voices
+			// when the converter omitted them all. Never guess a partial mapping.
+			if (lengths.length != rows.size()) rows.removeIf(row -> eventList.get(row).isEmpty());
+			if (lengths.length == rows.size()) {
+				for (int i = 0; i < lengths.length; i++) dataList.get(rows.get(i))[4] = lengths[i];
+			}
+			fireTableRowsUpdated(0, dataList.size() - 1);
 		}
 	}
 
@@ -223,6 +248,14 @@ public final class PartListTable extends JTable {
 			getColumnModel().getColumn(1).setPreferredWidth(20);
 			getColumnModel().getColumn(1).setMaxWidth(20);
 			getColumnModel().getColumn(5).setMaxWidth(180);
+			if (checkTableModel.mobileExport) {
+				var counts = new DefaultTableCellRenderer() {
+					private static final long serialVersionUID = 1L;
+					@Override protected void setValue(Object value) { setText(value == null ? "—" : value.toString()); }
+				};
+				counts.setHorizontalAlignment(JLabel.RIGHT);
+				getColumnModel().getColumn(5).setCellRenderer(counts);
+			}
 			setRowSelectionAllowed(false);
 		} else {
 			getColumnModel().getColumn(0).setPreferredWidth(20);
@@ -246,6 +279,11 @@ public final class PartListTable extends JTable {
 			}
 		}
 		return c;
+	}
+
+	/** Lengths in final clipboard order. An empty result clears all previous counts. */
+	public void setMobilePartLengths(int[] lengths) {
+		checkTableModel.setMobilePartLengths(lengths);
 	}
 
 	public List<MMLEventList> getCheckedEventList() {

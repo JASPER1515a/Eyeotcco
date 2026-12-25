@@ -55,6 +55,9 @@ public class MMLConverter {
 						// Keep the valid baseline when the optional compact candidate fails.
 					}
 				}
+				for (int i = 0; i < baseline.length; i++) {
+					baseline[i] = MobileExportOptimizer.compact(list.get(i), baseline[i], allowNOpt);
+				}
 				if (!verifyGroup(list, baseline)) return null;
 			}
 			List<String> nonempty = new ArrayList<>();

@@ -78,10 +78,10 @@ public final class ActionDispatcherTest extends UseLoadingDLS {
 		obj.setMainFrame(new MainFrame(obj, obj)).initialize();
 
 		// ノート高さ表示変更
-		assertEquals(PianoRollView.NoteHeight.H8, properties.pianoRollNoteHeight.get());
-		Supplier<PianoRollView.NoteHeight> s1 = () -> PianoRollView.NoteHeight.H12;
-		obj.actionPerformed(new ActionEvent(s1, ActionEvent.ACTION_PERFORMED, ActionDispatcher.CHANGE_ACTION));
 		assertEquals(PianoRollView.NoteHeight.H12, properties.pianoRollNoteHeight.get());
+		Supplier<PianoRollView.NoteHeight> s1 = () -> PianoRollView.NoteHeight.H20;
+		obj.actionPerformed(new ActionEvent(s1, ActionEvent.ACTION_PERFORMED, ActionDispatcher.CHANGE_ACTION));
+		assertEquals(PianoRollView.NoteHeight.H20, properties.pianoRollNoteHeight.get());
 
 		// 音階表示の変更
 		assertEquals(ScaleColor.C_MAJOR, properties.scaleColor.get());

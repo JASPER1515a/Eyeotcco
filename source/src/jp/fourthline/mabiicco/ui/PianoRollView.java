@@ -70,7 +70,7 @@ public final class PianoRollView extends JPanel {
 	 * ノートの表示高さ
 	 */
 	public enum NoteHeight implements SettingButtonGroupItem {
-		H6(6), H8(8), H10(10), H12(12), H14(14);
+		H6(6), H8(8), H10(10), H12(12), H14(14), H16(16), H18(18), H20(20), H22(22), H24(24);
 		private final int h;
 		NoteHeight(int height) {
 			this.h = height;
@@ -81,13 +81,14 @@ public final class PianoRollView extends JPanel {
 		}
 	}
 
-	private NoteHeight noteHeight = NoteHeight.H10;
+	private NoteHeight noteHeight;
 	public int getNoteHeight() {
 		return noteHeight.h;
 	}
 
 	public void setNoteHeight(NoteHeight nh) {
 		noteHeight = nh;
+		setPreferredSize(new Dimension(getPreferredSize().width, getTotalHeight()));
 	}
 
 	public int getTotalHeight() {
@@ -148,8 +149,10 @@ public final class PianoRollView extends JPanel {
 	private static final ColorSet noSoundColor = ColorSet.create(new Color(0.9f, 0.8f, 0.8f), new Color(0x403137));
 	private static final ColorSet outRangeColor = ColorSet.create(new Color(230, 204, 204), new Color(0x403137));
 
-	private static final ColorSet barBorder = ColorSet.create(new Color(0.5f, 0.5f, 0.5f), new Color(0x667780));
-	private static final ColorSet darkBarBorder = ColorSet.create(new Color(0.3f, 0.2f, 0.3f), new Color(0x45565F));
+	private static final ColorSet subdivisionBorder = ColorSet.create(Color.GRAY, new Color(0x4C5D68));
+	private static final ColorSet beatBorder = ColorSet.create(Color.GRAY, new Color(0x667780));
+	private static final ColorSet measureBorder = ColorSet.create(new Color(0.3f, 0.2f, 0.3f), new Color(0xABC4D6));
+	private static final ColorSet octaveBorder = ColorSet.create(new Color(0.3f, 0.2f, 0.3f), new Color(0x7091A5));
 
 	private static final ColorSet shadowColor = ColorSet.create(Color.GRAY, new Color(0x141A1E));
 
@@ -200,8 +203,8 @@ public final class PianoRollView extends JPanel {
 	 */
 	public PianoRollView() {
 		super();
-		setPreferredSize(new Dimension(0, getTotalHeight()));
 		this.noteHeight = properties.pianoRollNoteHeight.get();
+		setPreferredSize(new Dimension(0, getTotalHeight()));
 		this.scaleColor = properties.scaleColor.get();
 		setSequenceTick(0);
 		// Dynamic note help only: a component-wide fallback follows the pointer
@@ -653,13 +656,13 @@ public final class PianoRollView extends JPanel {
 			g.setColor(START_OFFSET_COLOR.get());
 			g.fillRect(0, y, startOffsetX, noteHeight.h);
 			if (i == 0) {
-				g.setColor(darkBarBorder.get());
+				g.setColor(octaveBorder.get());
 			} else {
 				g.setColor(ScaleColor.borderColor());
 			}
 			g.drawLine(0, y, width, y);
 		}
-		g.setColor(darkBarBorder.get());
+		g.setColor(octaveBorder.get());
 		g.drawLine(0, 12*noteHeight.h+startY, width, 12*noteHeight.h+startY);
 	}
 
@@ -697,7 +700,7 @@ public final class PianoRollView extends JPanel {
 		int y = getTotalHeight();
 		Stroke oldStroke = g.getStroke();
 		g.setStroke(dashStroke);
-		g.setColor(barBorder.get());
+		g.setColor(subdivisionBorder.get());
 
 		int step = w;
 		while (step >= 32) {
@@ -758,10 +761,10 @@ public final class PianoRollView extends JPanel {
 			if (totalTick >= startViewTick-beatTick) {
 				int x = convertTicktoX(totalTick);
 				if (beatCount%numTime == 0) {
-					g.setColor(darkBarBorder.get());
+					g.setColor(measureBorder.get());
 					drawBarLine(g, measure.getMeasure(), x, y);
 				} else {
-					g.setColor(barBorder.get());
+					g.setColor(beatBorder.get());
 					g.drawLine(x, 0, x, y);
 				}
 				paintHalfMeasure(g, x, convertTicktoX(beatTick));

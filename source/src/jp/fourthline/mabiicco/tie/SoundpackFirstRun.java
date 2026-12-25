@@ -39,7 +39,7 @@ import jp.fourthline.mabiicco.AppLanguage;
 
 /** This build's one-time choice, resolved before the application settings singleton loads. */
 public final class SoundpackFirstRun {
-    public static final String BUILD = "1.6.1";
+    public static final String BUILD = "1.6.2";
     public static final String SEEN = "eyeotcco.soundbank.firstRunChoice." + BUILD;
     public static final String SEEDED = "eyeotcco.soundbank.seededDefaults";
     private static final String PC_MODE = "ui.pc_mabinogi_editing";
@@ -98,7 +98,8 @@ public final class SoundpackFirstRun {
         if (!BUILD.equals(version)) return true;
         Properties current = read(config);
         // The public build preserves completed test-build choices without rewriting settings.
-        if (current.containsKey(SEEN) || current.containsKey("eyeotcco.soundbank.firstRunChoice.1.6.1-test.5")
+        if (current.containsKey(SEEN) || current.containsKey("eyeotcco.soundbank.firstRunChoice.1.6.1")
+                || current.containsKey("eyeotcco.soundbank.firstRunChoice.1.6.1-test.5")
                 || current.containsKey("eyeotcco.soundbank.firstRunChoice.1.6.1-test.6")
                 || current.containsKey("eyeotcco.soundbank.firstRunChoice.1.6.1-test.7")) return true;
         Choice choice = chooser.get();

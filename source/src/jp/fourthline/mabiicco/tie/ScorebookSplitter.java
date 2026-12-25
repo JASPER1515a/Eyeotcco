@@ -1227,6 +1227,7 @@ public final class ScorebookSplitter {
                         used, duration, crop.getLastNote());
             }
             String text = new MMLStringOptimizer(raw).setDisableNopt(!options.allowNopt()).optimizeGen2();
+            text = MobileExportOptimizer.compact(crop, text, options.allowNopt());
             // Keep independent page initial state explicit AFTER optimization, even when the
             // optimizer could remove defaults as redundant. Interior tempos may be shared.
             text = "t" + initialTempo + "o4l4v8" + text;

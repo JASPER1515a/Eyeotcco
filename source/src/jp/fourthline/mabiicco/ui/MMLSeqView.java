@@ -546,9 +546,20 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	public void setPianoRollHeightScale(NoteHeight nh) {
+		// Anchor the visible pitch, including when the whole keyboard originally fit on screen.
+		JViewport viewport = scrollPane.getViewport();
+		Point point = viewport.getViewPosition();
+		int extent = viewport.getExtentSize().height;
+		double center = (point.y + Math.min(extent, pianoRollView.getTotalHeight()) / 2.0) / pianoRollView.getNoteHeight();
 		pianoRollView.setNoteHeight(nh);
 		keyboardView.updateHeight();
-		panel.repaint();
+		scrollPane.getVerticalScrollBar().setUnitIncrement(pianoRollView.getNoteHeight());
+		viewport.doLayout();
+		scrollPane.getRowHeader().doLayout();
+		int y = (int)Math.round(center * pianoRollView.getNoteHeight() - extent / 2.0);
+		point.y = Math.max(0, Math.min(y, pianoRollView.getTotalHeight() - extent));
+		viewport.setViewPosition(point);
+		scrollPane.repaint();
 	}
 
 	/**

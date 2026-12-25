@@ -18,6 +18,7 @@ import jp.fourthline.mabiicco.midi.InstClass;
 import jp.fourthline.mabiicco.midi.MabiDLS;
 import jp.fourthline.mabiicco.ui.IMMLManager;
 import jp.fourthline.mabiicco.ui.PianoRollView;
+import jp.fourthline.mabiicco.ui.KeyboardView;
 import jp.fourthline.mmlTools.MMLScore;
 import jp.fourthline.mmlTools.MMLTrack;
 
@@ -135,6 +136,28 @@ public final class DarkPianoColorRegression {
         var graphics = image.createGraphics();
         try { viewport.paint(graphics); } finally { graphics.dispose(); }
         require(new Color(image.getRGB(1000, 5)).getRed() < 100, "real piano canvas retained a light background");
+        // Empty rows to the right of the notes, with the beat grid at 120 px intervals.
+        Color row = new Color(image.getRGB(930, 32));
+        Color measure = new Color(image.getRGB(960, 32));
+        Color beat = new Color(image.getRGB(840, 32));
+        require(contrast(measure, row) > 4.5 && contrast(measure, row) > 2 * contrast(beat, row),
+                "measure divisions must stand out above quarter notes");
+        int octaveY = roll.convertNote2Y(71) - viewport.getViewPosition().y;
+        require(contrast(new Color(image.getRGB(920, octaveY)), row) >
+                contrast(new Color(image.getRGB(920, octaveY + roll.getNoteHeight())), row), "octave guide contrast");
+        var keys = new KeyboardView(manager, roll);
+        keys.setSize(keys.getPreferredSize());
+        var header = new BufferedImage(keys.getWidth(), keys.getHeight(), BufferedImage.TYPE_INT_RGB);
+        var g = header.createGraphics();
+        try { keys.paint(g); } finally { g.dispose(); }
+        for (int octave = 0; octave < PianoRollView.OCTNUM; octave++) {
+            int bottom = roll.convertNote2Y(octave * 12 - 1);
+            Color background = new Color(header.getRGB(44, bottom - 18));
+            int readable = 0;
+            for (int y = bottom - 16; y < bottom - 1; y++) for (int x = 41; x < 59; x++)
+                if (contrast(new Color(header.getRGB(x, y)), background) >= 4.5) readable++;
+            require(readable >= 20, "octave o" + octave + " has too few legible pixels: " + readable);
+        }
         if (output != null) {
             Files.createDirectories(output.toAbsolutePath().getParent());
             ImageIO.write(image, "png", output.toFile());

@@ -144,9 +144,12 @@ public final class UIUtils {
 	 * @param prop
 	 */
 	public static void createGroupMenu(JComponent settingMenu, String menuName, EnumProperty<? extends SettingButtonGroupItem> prop) {
+		settingMenu.add(groupMenu(menuName, prop));
+	}
+
+	static JMenu groupMenu(String menuName, EnumProperty<? extends SettingButtonGroupItem> prop) {
 		var listener = ActionDispatcher.getInstance();
 		JMenu menu = new JMenu(appText(menuName));
-		settingMenu.add(menu);
 
 		ButtonGroup group = new ButtonGroup();
 		var defaultValue = prop.getDefault();
@@ -171,6 +174,7 @@ public final class UIUtils {
 			menu.add(itemMenu);
 			group.add(itemMenu);
 		}
+		return menu;
 	}
 
 	public static void createGroupMenu(JComponent menu, SettingButtonGroupItem[] items, ActionListener listener, SettingButtonGroupItem initialItem) {

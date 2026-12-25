@@ -42,7 +42,10 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 	private final int octDelta;
 
 	private final ColorSet borderColor = ColorSet.create(new Color(0.3f, 0.3f, 0.3f), new Color(0x36434C));
-	private final ColorSet octaveBorderColor = ColorSet.create(new Color(0.3f, 0.3f, 0.6f), new Color(0xADCBE0));
+	private static final int OCTAVE_X = 40;
+	private static final Font OCTAVE_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 12);
+	private static final ColorSet octaveBackground = ColorSet.create(new Color(0xDFEBF4), new Color(0x213640));
+	private static final ColorSet octaveText = ColorSet.create(new Color(0x183856), new Color(0xD1F0FF));
 
 	private final ColorSet whiteKeyColor = ColorSet.create(Color.WHITE, new Color(0xB9C4C9));
 	private final ColorSet blackKeyColor = ColorSet.create(Color.BLACK, new Color(0x171D22));
@@ -98,8 +101,12 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 		g2.setColor(whiteKeyColor.get());
 		g2.fillRect(0, 0, HEADER_WIDTH, height);
 
+		// Fixed octave gutter: scrolling and pitch editing never cover a label with a note.
+		g2.setColor(octaveBackground.get());
+		g2.fillRect(OCTAVE_X, 0, HEADER_WIDTH - OCTAVE_X, height);
+		g2.setFont(OCTAVE_FONT);
 		for (int i = 0; i <= PianoRollView.OCTNUM; i++) {
-			paintOctPianoLine(g2, i, (char)('0'+PianoRollView.OCTNUM-i-1 + octDelta));
+			paintOctPianoLine(g2, i, PianoRollView.OCTNUM - i - 1 + octDelta);
 		}
 
 		paintOverlapRange(g2);
@@ -148,7 +155,7 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 		}
 	}
 
-	private void paintOctPianoLine(Graphics2D g, int pos, char posText) {
+	private void paintOctPianoLine(Graphics2D g, int pos, int octave) {
 		int height = pianoRollView.getNoteHeight();
 		int octHeight = pianoRollView.getNoteHeight() * 12;
 		int yLimit = pianoRollView.getTotalHeight();
@@ -161,7 +168,7 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 			double y1 = octHeight * i / 7;
 			double y2 = octHeight * (i+1) / 7;
 			if ((startY+y1) > yLimit) break;
-			g.drawRect(0, (int)(startY+y1), 40, (int)(y2-y1));
+			g.drawRect(0, (int)(startY+y1), OCTAVE_X, (int)(y2-y1));
 		}
 
 		// 黒鍵盤
@@ -185,17 +192,15 @@ public final class KeyboardView extends JPanel implements IPlayNote {
 			g.drawRect(0, y, 20, height);
 		}
 
-		// グリッド
-		g.setColor(octaveBorderColor.get());
-		g.drawLine(40, startY, HEADER_WIDTH, startY);
-
-		// オクターブ
 		int y = startY + octHeight;
 		if (y < yLimit) {
-			char[] o_char = { 'o', posText };
-			g.setFont(new Font("Arial", Font.PLAIN, 12));
-			g.drawChars(o_char, 0, o_char.length, 42, y);
-			g.drawLine(40, y, HEADER_WIDTH, y);
+			String label = "o" + octave;
+			var metrics = g.getFontMetrics();
+			int x = OCTAVE_X + (HEADER_WIDTH - OCTAVE_X - metrics.stringWidth(label)) / 2;
+			int baseline = y - Math.max(3, (height - metrics.getAscent() + metrics.getDescent()) / 2);
+			g.setColor(octaveText.get());
+			g.drawString(label, x, baseline);
+			g.drawLine(OCTAVE_X, y, HEADER_WIDTH - 1, y);
 		}
 	}
 

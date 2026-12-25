@@ -90,6 +90,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	private final JPanel northPanel = new JPanel(new BorderLayout());
 	private final JLabel brand = new JLabel();
 	private final JTextField statusField;
+	private final JMenu noteHeightMenu;
 	private final MMLSeqView mmlSeqView;
 	private final JComboBox<NoteAlign> noteTypeSelect = new JComboBox<>(NoteAlign.values());
 	private final JComboBox<PaintMode> paintModeSelect = new JComboBox<>(PaintMode.values());
@@ -142,6 +143,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		setIconImages(List.of(EyeotccoBrand.icon(16).getImage(), EyeotccoBrand.icon(32).getImage(),
 				EyeotccoBrand.icon(48).getImage(), EyeotccoBrand.icon(256).getImage()));
 
+		noteHeightMenu = UIUtils.groupMenu("menu.noteHeight", appProperties.pianoRollNoteHeight);
 		setJMenuBar(createMenuBar());
 		TopUiScale.watchMenus(getJMenuBar(), appProperties.topUiScale);
 
@@ -171,7 +173,8 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		statusField.setEditable(false);
 		statusField.setFocusable(false);
 		statusField.setBorder(new EmptyBorder(5, 7, 5, 7));
-		southPanel.add(statusField, BorderLayout.SOUTH);
+		southPanel.add(statusField, BorderLayout.CENTER);
+		southPanel.add(noteHeightPanel(noteHeightMenu), BorderLayout.EAST);
 		statusField.setColumns(10);
 
 		setCanReloadFile(false);
@@ -197,6 +200,55 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 				editStateObserver.notifyUpdateEditState();
 			}
 		});
+	}
+
+	/** Both controls use the Settings menu's existing resize and preference action. */
+	static JPanel noteHeightPanel(JMenu menu) {
+		JPanel panel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+		panel.setName("eyeotcco.noteHeight");
+		JLabel label = new JLabel(menu.getText());
+		JButton smaller = heightButton("-", text("Decrease note height", "노트 높이 줄이기", "ノートの高さを下げる"));
+		JButton larger = heightButton("+", text("Increase note height", "노트 높이 늘리기", "ノートの高さを上げる"));
+		JComboBox<String> size = new JComboBox<>(Arrays.stream(PianoRollView.NoteHeight.values())
+				.map(PianoRollView.NoteHeight::getButtonName).toArray(String[]::new));
+		size.setFocusable(false);
+		size.setMaximumRowCount(size.getItemCount());
+		label.setLabelFor(size);
+		panel.add(label);
+		panel.add(smaller);
+		panel.add(size);
+		panel.add(larger);
+		for (int i = 0; i < menu.getItemCount(); i++) {
+			int index = i;
+			JMenuItem item = menu.getItem(i);
+			if (item.isSelected()) size.setSelectedIndex(index);
+			item.addItemListener(e -> {
+				if (item.isSelected()) size.setSelectedIndex(index);
+			});
+		}
+		smaller.addActionListener(e -> size.setSelectedIndex(size.getSelectedIndex() - 1));
+		larger.addActionListener(e -> size.setSelectedIndex(size.getSelectedIndex() + 1));
+		Runnable refresh = () -> {
+			int index = size.getSelectedIndex();
+			smaller.setEnabled(index > 0);
+			larger.setEnabled(index < size.getItemCount() - 1);
+			JMenuItem choice = menu.getItem(index);
+			if (!choice.isSelected()) choice.doClick(0);
+		};
+		size.addActionListener(e -> refresh.run());
+		refresh.run();
+		return panel;
+	}
+
+	private static JButton heightButton(String symbol, String tooltip) {
+		JButton button = new JButton(symbol);
+		button.setFocusable(false);
+		button.setFont(button.getFont().deriveFont(java.awt.Font.BOLD, 15f));
+		button.setMargin(new Insets(0, 6, 0, 6));
+		button.putClientProperty("JButton.minimumWidth", 28);
+		button.setToolTipText(tooltip);
+		button.getAccessibleContext().setAccessibleName(tooltip);
+		return button;
 	}
 
 	private void quitEvent() {
@@ -422,7 +474,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		trackPanelSettings.addActionListener(e -> TrackPanelSettingsDialog.show(this));
 		settingMenu.add(trackPanelSettings);
 		// 表示に関わる設定
-		UIUtils.createGroupMenu(settingMenu, "menu.noteHeight", appProperties.pianoRollNoteHeight);
+		settingMenu.add(noteHeightMenu);
 		UIUtils.createGroupMenu(settingMenu, "menu.scale_color", appProperties.scaleColor);
 		createCheckMenu(settingMenu, "view.tempo", appProperties.enableViewTempo);
 		createCheckMenu(settingMenu, "view.marker", appProperties.enableViewMarker);

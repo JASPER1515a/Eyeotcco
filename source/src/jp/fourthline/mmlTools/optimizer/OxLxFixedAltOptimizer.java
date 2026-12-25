@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import jp.fourthline.mmlTools.core.MMLException;
+import jp.fourthline.mmlTools.core.MMLTickTable;
 import jp.fourthline.mmlTools.core.MMLTicks;
 import jp.fourthline.mmlTools.core.MMLTokenizer;
 import jp.fourthline.mmlTools.optimizer.MMLStringOptimizer.Optimizer;
@@ -179,7 +180,7 @@ public final class OxLxFixedAltOptimizer extends OxLxFixedOptimizer {
 				return null;
 			}
 
-			String key = note1 + "&" + note2 + ":" + lStr;
+			String key = MMLTickTable.getInstance().effectiveTable() + ":" + note1 + "&" + note2 + ":" + lStr;
 			var v = altCache.get(key);
 			if (v != null) {
 				return v;
