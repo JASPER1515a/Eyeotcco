@@ -1,0 +1,27 @@
+name: Publish signed Eyeotcco 1.6.2 for Windows and macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['packaging/feeds/1.6.2/SHA256SUMS.txt', '.github/workflows/promote-162.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-eyeotcco-162
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Verify all packages and signatures, publish and check public update URLs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 packaging/promote_162.py
