@@ -1,0 +1,290 @@
+name: Verify public Eyeotcco upgrades from 1.6.1 to 1.6.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upgrade-162.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  TARGET_JAR_SHA: '1884b4f9ae2bf6f52452cca60bca989029ef1e1fd94452344bc399aa097d8fb8'
+jobs:
+  macos:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            old_sha: 3419c424f101a4d7b6fe47ed0d0ef24c5fc6b54768edcedf4ca698221e11074e
+          - runner: macos-15-intel
+            arch: x86_64
+            old_sha: de504bae9c359270c491a5b0af7894ba29983a0d0c64409a13323e077f501457
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      ARCH: ${{ matrix.arch }}
+      OLD_SHA: ${{ matrix.old_sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Exercise the original 1.6.1 updater against the live public release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          root=$(mktemp -d "$RUNNER_TEMP/Real Eyeotcco Upgrade.XXXXXX")
+          cd "$root"
+          mkdir 'Applications' 'user data'
+          origin=https://github.com/JASPER1515a/Eyeotcco/releases
+          curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 180 "$origin/download/v1.6.1/Eyeotcco-1.6.1-macOS-$ARCH.zip" -o old.zip
+          printf '%s  old.zip\n' "$OLD_SHA" | shasum -a 256 -c -
+          ditto -x -k old.zip initial
+          app="$root/Applications/Eyeotcco.app"
+          data="$root/user data"
+          mv initial/Eyeotcco-1.6.1-macOS/Eyeotcco.app "$app"
+          c="$app/Contents"
+          version() { /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$c/Info.plist"; }
+          test "$(version)" = 1.6.1
+          codesign --verify --deep --strict "$app"
+          lipo "$c/runtime/bin/java" -verify_arch "$ARCH"
+          cmp "$c/Resources/updater/update-public.der" "$GITHUB_WORKSPACE/packaging/macos/update-public.der"
+          test -s "$c/Resources/updater/MacUpdate.class"
+          cp "$c/Resources/updater/update-public.der" original-public.der
+          # Wait for GitHub's public latest redirect. The worker fetches its own copy.
+          url="$origin/latest/download/latest-macos-$ARCH.txt"
+          ready=no
+          for ((i=0; i<65; ++i)); do
+            if curl -q --proto '=https' --proto-redir '=https' -fsSL --max-time 10 --max-filesize 4096 "$url" -o public-feed.txt &&
+                test "$(sed -n '2p' public-feed.txt)" = 1.6.2; then
+              ready=yes
+              break
+            fi
+            sleep 5
+          done
+          test "$ready" = yes
+          cmp public-feed.txt "$GITHUB_WORKSPACE/packaging/feeds/1.6.2/latest-macos-$ARCH.txt"
+          test "$(sed -n '1p' public-feed.txt)" = "Eyeotcco/macos/$ARCH/stable/1"
+          mkdir -p "$data/user-data"
+          printf '%s\n' 'preserve this user preference marker' > "$data/user-data/keep"
+          marker=$(shasum -a 256 "$data/user-data/keep")
+          printf 'ui.language=ko\nui.seenRelease=1.6.1\n' > "$data/user-data/.mabiicco.config"
+          printf 'MML@cdefgab,,;\n' > "$data/example.mml"
+          preserved=$(shasum -a 256 "$data/user-data/.mabiicco.config" "$data/example.mml")
+          # Hold the same shared record lock as an open editor.
+          python3 - "$data" <<'PY' &
+          import fcntl, pathlib, sys, time
+          data = pathlib.Path(sys.argv[1])
+          with (data / "editors.lock").open("a+b") as lock:
+              fcntl.lockf(lock, fcntl.LOCK_SH)
+              (data / "reader-ready").touch()
+              deadline = time.monotonic() + 540
+              while not (data / "reader-quit").exists() and time.monotonic() < deadline:
+                  time.sleep(0.1)
+          PY
+          reader=$!
+          trap 'touch "$data/reader-quit"' EXIT
+          for ((i=0; i<100; ++i)); do [[ ! -e "$data/reader-ready" ]] || break; sleep 0.1; done
+          test -e "$data/reader-ready"
+          "$c/runtime/bin/java" -cp "$c/Resources/updater" MacUpdate --worker "$app" "$data" >worker.log 2>&1 &
+          worker=$!
+          status="$data/last-update.txt"
+          for ((i=0; i<360; ++i)); do
+            if [[ -f "$status" ]] && grep -Fq 'Downloaded 1.6.2; will install after all editor windows close.' "$status"; then break; fi
+            if ! kill -0 "$worker" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat "$status" worker.log || true
+          grep -Fq 'Downloaded 1.6.2; will install after all editor windows close.' "$status"
+          test "$(version)" = 1.6.1
+          # While waiting for the exclusive lock the worker retains the exact descriptor
+          # whose RSA signature it accepted with the original app's public key.
+          cmp public-feed.txt "$data/updates"/download-*/feed
+          downloaded="$data/updates/Eyeotcco-1.6.2-macOS-$ARCH.zip"
+          test -s "$downloaded"
+          test "$(stat -f '%z' "$downloaded")" = "$(sed -n '3p' public-feed.txt)"
+          downloaded_sha=$(shasum -a 256 "$downloaded" | cut -d' ' -f1)
+          test "$downloaded_sha" = "$(sed -n '4p' public-feed.txt)"
+          quarantine=$(xattr -p com.apple.quarantine "$downloaded")
+          test -n "$quarantine"
+          unzip -p "$downloaded" Eyeotcco-1.6.2-macOS/Eyeotcco.app/Contents/Resources/app/Eyeotcco.jar > expected.jar
+          unzip -p expected.jar META-INF/MANIFEST.MF | tr -d '\r' | grep -Fx 'Implementation-Version: 1.6.2'
+          unzip -p expected.jar eyeotcco/RELEASE.md > notes.md
+          grep -Fq '1.6.2' notes.md
+          test "$(version)" = 1.6.1
+          touch "$data/reader-quit"
+          wait "$reader"
+          wait "$worker"
+          cat "$status"
+          grep -Eq ' Installed 1\.6\.2$' "$status"
+          test "$(version)" = 1.6.2
+          test "$(plutil -extract CFBundleShortVersionString raw "$c/Info.plist")" = 1.6.2
+          test "$(plutil -extract CFBundleIdentifier raw "$c/Info.plist")" = io.github.jasper1515a.eyeotcco
+          codesign --verify --deep --strict "$app"
+          lipo "$c/runtime/bin/java" -verify_arch "$ARCH"
+          lipo "$c/MacOS/Eyeotcco" -verify_arch "$ARCH"
+          printf '%s  expected.jar\n' "$TARGET_JAR_SHA" | shasum -a 256 -c -
+          cmp expected.jar "$c/Resources/app/Eyeotcco.jar"
+          cmp original-public.der "$c/Resources/updater/update-public.der"
+          test "$(xattr -p com.apple.quarantine "$app")" = "$quarantine"
+          test ! -e "$downloaded"
+          test "$(shasum -a 256 "$data/user-data/keep")" = "$marker"
+          test "$(shasum -a 256 "$data/user-data/.mabiicco.config" "$data/example.mml")" = "$preserved"
+          cmp notes.md "$GITHUB_WORKSPACE/RELEASE.md"
+          python3 - "$c/Resources/soundpack" "$GITHUB_WORKSPACE/packaging/soundbanks.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          root, manifest = map(pathlib.Path, sys.argv[1:])
+          banks = json.loads(manifest.read_text())
+          assert len(banks) == 6
+          for bank in banks:
+              path = root/bank["path"]
+              assert path.stat().st_size == bank["bytes"]
+              assert hashlib.sha256(path.read_bytes()).hexdigest() == bank["sha256"]
+          print("PASS original macOS 1.6.1 updater installed 1.6.2, all six DLS files and local settings verified.")
+          PY
+          printf 'macOS %s upgraded from 1.6.1 to 1.6.2 after editor lock release. Verified signed feed, ZIP SHA-256 %s, code signature, installed editor, quarantine and preserved preferences.\n' "$ARCH" "$downloaded_sha" >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    name: Windows x64 public check, preparation and MSI upgrade
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      FROM: '1.6.1'
+      TARGET: '1.6.2'
+      OLD_SHA: '2b214f2601712283dcd8d8e0dfd6c028cd4d69f2f1a406b04b01e913b74a7eda'
+      TARGET_PRODUCT: '{A09CC86B-4550-5F2A-A75A-2B18C5733598}'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Exercise the installed 1.6.1 helper and install its verified download
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $work = Join-Path $env:RUNNER_TEMP 'upgrade-162'
+          New-Item -ItemType Directory -Path $work | Out-Null
+          Set-Location $work
+          $base = 'https://github.com/JASPER1515a/Eyeotcco/releases'
+          $feed = Join-Path $env:GITHUB_WORKSPACE "packaging/feeds/$env:TARGET/latest.txt"
+          $expected = @(Get-Content -LiteralPath $feed)
+          if ($expected.Count -ne 5 -or $expected[0] -cne 'Eyeotcco/x64/stable/1' -or
+              $expected[1] -cne $env:TARGET -or $expected[3] -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid expected feed' }
+          Invoke-WebRequest "$base/download/v$env:FROM/Eyeotcco-$env:FROM-x64.msi" -OutFile 'source.msi' -MaximumRetryCount 3 -RetryIntervalSec 3
+          function FileDigest($path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+          function FileVersion3($path) {
+            $version = (Get-Item -LiteralPath $path).VersionInfo
+            "$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart)"
+          }
+          function MsiProperties($path) {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $db = $installer.OpenDatabase((Resolve-Path -LiteralPath $path).Path, 0)
+            $view = $db.OpenView('SELECT `Property`, `Value` FROM `Property`')
+            $view.Execute()
+            $rows = @{}
+            while ($record = $view.Fetch()) {
+              $name = $record.StringData(1)
+              if ($name -in 'ProductCode', 'ProductVersion', 'UpgradeCode', 'Manufacturer') { $rows[$name] = $record.StringData(2) }
+              [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($record)
+            }
+            $view.Close()
+            foreach ($item in $view, $db, $installer) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($item) }
+            return $rows
+          }
+          Add-Type @'
+          using System.Runtime.InteropServices;
+          public static class ProductState {
+              [DllImport("msi.dll", CharSet=CharSet.Unicode)] public static extern int MsiQueryProductState(string product);
+          }
+          '@
+          $upgrade = '{38CF098F-1B91-48FD-B01D-3CD7303DF87F}'
+          if ((FileDigest 'source.msi') -cne $env:OLD_SHA) { throw 'Unexpected original MSI digest' }
+          $old = MsiProperties 'source.msi'
+          if ($old.UpgradeCode -ne $upgrade -or $old.ProductVersion -cne $env:FROM -or
+              $old.Manufacturer -cne 'Eyeotcco' -or $old.ProductCode -eq $env:TARGET_PRODUCT) { throw 'Unexpected original MSI identity' }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs/Eyeotcco'
+          $updater = Join-Path $app 'Eyeotcco.Update.exe'
+          $statusDir = Join-Path $env:LOCALAPPDATA 'Eyeotcco/Updates'
+          $shared = Join-Path $env:LOCALAPPDATA 'Eyeotcco/SoundPacks/Eopneunbyeol/Eopneunbyeol.dls'
+          if ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $statusDir) -or (Test-Path -LiteralPath $shared) -or
+              [ProductState]::MsiQueryProductState($old.ProductCode) -eq 5 -or
+              [ProductState]::MsiQueryProductState($env:TARGET_PRODUCT) -eq 5) { throw 'Runner was not clean' }
+          $setup = Start-Process msiexec.exe -ArgumentList '/i source.msi /qn /norestart /L*v initial-install.log' -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -notin 0, 3010) { throw "Original MSI exited $($setup.ExitCode)" }
+          if ((FileVersion3 $updater) -cne $env:FROM -or [ProductState]::MsiQueryProductState($old.ProductCode) -ne 5) { throw 'Original installation failed' }
+          $originalHash = FileDigest $updater
+          # No app launch: these are runner-only fixtures, never a user's configuration or audio.
+          New-Item -ItemType Directory -Path (Join-Path $app 'user-data') -Force | Out-Null
+          $config = Join-Path $app 'user-data/.mabiicco.config'
+          [IO.File]::WriteAllText($config, "ui.language=ko`nui.compact_track_panel=false`nqa.upgrade.sentinel=$env:GITHUB_RUN_ID`n", [Text.UTF8Encoding]::new($false))
+          $score = Join-Path $app 'user-data/upgrade-sentinel.mmi'
+          [IO.File]::WriteAllText($score, "[mml-score]`nversion=1`ntitle=Upgrade preservation fixture`n", [Text.UTF8Encoding]::new($false))
+          New-Item -ItemType Directory -Path (Split-Path -Parent $shared) -Force | Out-Null
+          [IO.File]::WriteAllText($shared, "Independent soundpack fixture $env:GITHUB_RUN_ID", [Text.UTF8Encoding]::new($false))
+          $before = @{ Config = (FileDigest $config); Score = (FileDigest $score); Shared = (FileDigest $shared) }
+          if ((FileDigest $updater) -cne $originalHash) { throw 'Original helper was changed' }
+
+          # 1.6.1 requires a live editor and explicit confirmation for --apply.
+          # Check and prepare through the original helper, then install that MSI in CI.
+          function Invoke-UpdateHelper([string]$arguments) {
+            $proc = Start-Process -FilePath $updater -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput 'reply.txt' -RedirectStandardError 'error.txt'
+            if ($proc.ExitCode -ne 0) { throw "Helper $arguments failed. $(Get-Content -LiteralPath 'error.txt' -Raw)" }
+            return (Get-Content -LiteralPath 'reply.txt' -Raw).Trim()
+          }
+          $due = (Get-Date).AddMinutes(5)
+          do {
+            $reply = Invoke-UpdateHelper '--check'
+            if ($reply -ceq "EYEOTCCO_UPDATE_V1`tAVAILABLE`t$env:TARGET") { break }
+            if ((Get-Date) -ge $due) { throw "Unexpected public offer: $reply" }
+            Start-Sleep -Seconds 5
+          } while ($true)
+          $reply = Invoke-UpdateHelper "--prepare $env:TARGET"
+          if ($reply -cnotmatch '^EYEOTCCO_UPDATE_V1\tPREPARED\t1\.6\.2\t([a-f0-9]{32})$') { throw "Unexpected preparation: $reply" }
+          $job = Join-Path $statusDir "confirmed-$env:TARGET-$($Matches[1])"
+          $installedMsi = Join-Path $job 'package.msi'
+          $manifest = Join-Path $job 'manifest.txt'
+          if (Compare-Object $expected @(Get-Content -LiteralPath $manifest) -SyncWindow 0 -CaseSensitive) { throw 'Public descriptor differs from signed release' }
+          if ((FileDigest $installedMsi) -cne $expected[3] -or (Get-Item -LiteralPath $installedMsi).Length -ne [long]$expected[2]) { throw 'Prepared MSI mismatch' }
+          $verifyArgs = '--verify "' + $manifest + '" "' + $installedMsi + '"'
+          $verify = Start-Process -FilePath $updater -ArgumentList $verifyArgs -WindowStyle Hidden -Wait -PassThru
+          if ($verify.ExitCode -ne 0 -or (FileDigest $updater) -cne $originalHash) { throw 'Original helper rejected the downloaded package' }
+          $installArgs = '/i "' + $installedMsi + '" /qn /norestart /L*v target-install.log MSIRESTARTMANAGERCONTROL=DisableShutdown MSIDISABLERMRESTART=1'
+          $setup = Start-Process msiexec.exe -ArgumentList $installArgs -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -notin 0, 3010) { throw "Target MSI exited $($setup.ExitCode)" }
+          $new = MsiProperties $installedMsi
+          if ($new.UpgradeCode -ne $upgrade -or $new.ProductVersion -cne $env:TARGET -or
+              $new.ProductCode -ne $env:TARGET_PRODUCT -or $new.Manufacturer -cne 'Eyeotcco') { throw 'Target MSI identity mismatch' }
+          if ([ProductState]::MsiQueryProductState($env:TARGET_PRODUCT) -ne 5 -or
+              [ProductState]::MsiQueryProductState($old.ProductCode) -eq 5) { throw 'MSI product replacement failed' }
+          if ((FileVersion3 $updater) -cne $env:TARGET) { throw 'Installed updater version mismatch' }
+          if ((FileDigest $config) -cne $before.Config -or (FileDigest $score) -cne $before.Score -or
+              (FileDigest $shared) -cne $before.Shared) { throw 'Settings, score or independent soundpack changed' }
+          $index = @(Get-ChildItem -LiteralPath $app -File -Filter '*.json')
+          if ($index.Count -ne 1) { throw 'Expected one payload manifest' }
+          $payload = Get-Content -LiteralPath $index[0].FullName -Encoding utf8 -Raw | ConvertFrom-Json
+          $jar = Join-Path $app 'app/Eyeotcco.jar'
+          if ($payload.product -cne 'Eyeotcco' -or $payload.version -cne "Beta-$env:TARGET" -or
+              $payload.overlaySHA256 -cne $env:TARGET_JAR_SHA -or (FileDigest $jar) -cne $env:TARGET_JAR_SHA) { throw 'The 1.6.2 editor JAR was not installed' }
+          $rootPrefix = [IO.Path]::GetFullPath($app).TrimEnd('\') + '\'
+          $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($entry in $payload.files) {
+            if ([IO.Path]::IsPathRooted($entry.path) -or -not $paths.Add($entry.path)) { throw 'Invalid or duplicate payload path' }
+            $file = [IO.Path]::GetFullPath((Join-Path $app $entry.path))
+            if (-not $file.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+                -not (Test-Path -LiteralPath $file -PathType Leaf) -or
+                (Get-Item -LiteralPath $file).Length -ne $entry.bytes -or
+                (FileDigest $file) -cne $entry.sha256) { throw "Installed payload verification failed: $($entry.path)" }
+          }
+          $banks = @(Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'packaging/soundbanks.json') -Encoding utf8 -Raw | ConvertFrom-Json)
+          $actualBanks = @(Get-ChildItem -LiteralPath (Join-Path $app 'soundpack') -Filter '*.dls' -Recurse -File)
+          if ($banks.Count -ne 6 -or $actualBanks.Count -ne 6) { throw 'The complete six-file soundbank bundle is missing' }
+          foreach ($bank in $banks) {
+            $file = Join-Path $app "soundpack/$($bank.path)"
+            if ((Get-Item -LiteralPath $file).Length -ne $bank.bytes -or (FileDigest $file) -cne $bank.sha256) { throw "Soundbank differs from release metadata: $($bank.path)" }
+          }
+          "Windows $env:FROM to $env:TARGET passed public update check, preparation, signature verification and silent MSI installation. Verified $($payload.files.Count) payload hashes, six soundbanks and preserved files." | Add-Content $env:GITHUB_STEP_SUMMARY
