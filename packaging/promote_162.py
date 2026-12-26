@@ -98,7 +98,7 @@ def publish():
                     break
             else:
                 require(api("commits/" + TAG)["sha"] == head, "Unexpected tag target")
-                print("All ten assets and three public automatic update feeds verified")
+                print(f"Verified {len(hashes)} assets and {len(CHANNELS)} public automatic update feeds")
                 return
         time.sleep(5)
     raise RuntimeError("Public latest links have not propagated yet")
