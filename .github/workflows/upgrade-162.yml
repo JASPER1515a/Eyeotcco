@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: macos-26
             arch: arm64
             old_sha: 3419c424f101a4d7b6fe47ed0d0ef24c5fc6b54768edcedf4ca698221e11074e
           - runner: macos-15-intel
