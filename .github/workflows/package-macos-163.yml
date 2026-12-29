@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eyeotcco-stage-macos-163
+  group: eyeotcco-stage-macos-163-macos15
   cancel-in-progress: true
 env:
   GENERIC_SHA: d66212fdc81c1306c9cdb702ed5d4037c428467dfca5f62bb98b10fec16da41b
@@ -53,7 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
+          - runner: macos-15
             arch: arm64
             prior_sha: 5f2b6351bb9d31e4892a22b34d216b1f634dcb66e6aa077d46e315713a49be30
           - runner: macos-15-intel
