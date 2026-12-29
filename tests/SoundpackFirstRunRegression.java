@@ -122,7 +122,10 @@ public final class SoundpackFirstRunRegression {
         Path temp = Files.createTempDirectory("eyeotcco-first-pack-");
         try {
             Path config = temp.resolve("app/user-data/.mabiicco.config");
-            check("1.6.2".equals(SoundpackFirstRun.BUILD), "1.6.2 is the designated build");
+            check("1.6.3".equals(SoundpackFirstRun.BUILD), "1.6.3 is the designated build");
+            String packaged = SoundpackFirstRun.class.getPackage().getImplementationVersion();
+            check(packaged == null || packaged.equals(SoundpackFirstRun.BUILD),
+                    "Packaged editor must enable the first-run chooser");
             for (String version : new String[] { "", "1.6.1-test.4", "1.6.1-test.5", "1.6.1-test.6", "1.6.1-test.7", "1.6.1-test.50", "1.6.1" }) {
                 check(SoundpackFirstRun.completeSelection(config, version, List.of(), () -> {
                     throw new AssertionError("Prompted outside the designated build: " + version);
@@ -251,7 +254,7 @@ public final class SoundpackFirstRunRegression {
             save(nestedConfig, SoundpackFirstRun.SEEDED, "true");
             check(choose(nestedConfig, nestedLocations, Choice.EXISTING), "Nested Test4 fallback succeeds");
             check("test4-custom.dls".equals(read(nestedConfig).getProperty(FILES)), "Nested Test4 soundpack fallback retained");
-            for (String previous : new String[]{"1.6.1", "1.6.1-test.5", "1.6.1-test.6", "1.6.1-test.7"}) {
+            for (String previous : new String[]{"1.6.2", "1.6.1", "1.6.1-test.5", "1.6.1-test.6", "1.6.1-test.7"}) {
                 save(config, "eyeotcco.soundbank.firstRunChoice." + previous, "existing", FILES, "custom.dls", PC, "true");
                 before = Files.readAllBytes(config);
                 check(SoundpackFirstRun.completeSelection(config, SoundpackFirstRun.BUILD, List.of(), () -> {

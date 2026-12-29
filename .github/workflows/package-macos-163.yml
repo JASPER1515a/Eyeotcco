@@ -8,9 +8,9 @@ permissions:
   contents: read
 concurrency:
   group: eyeotcco-stage-macos-163
-  cancel-in-progress: false
+  cancel-in-progress: true
 env:
-  GENERIC_SHA: 0b70ce4df34a932e85ab81bd3e0d029dfa2f11528f15be7d44eee7cbb1f0b5e9
+  GENERIC_SHA: d66212fdc81c1306c9cdb702ed5d4037c428467dfca5f62bb98b10fec16da41b
 jobs:
   prepare:
     if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
@@ -35,7 +35,7 @@ jobs:
           release=$(jq -er '.id | numbers' draft.json)
           asset=$(jq -er --arg digest "sha256:$GENERIC_SHA" '
             [.assets[] | select(.name=="Eyeotcco-1.6.3-macOS.zip" and .state=="uploaded"
-              and .size==293133366 and (.digest==null or .digest==$digest))]
+              and .size==293133358 and (.digest==null or .digest==$digest))]
             | select(length==1) | .[0].id | numbers' draft.json)
           gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > generic.zip
           echo "$GENERIC_SHA  generic.zip" | sha256sum -c -
@@ -101,7 +101,7 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw "$c/Info.plist")" = 1.6.3
           test "$(plutil -extract CFBundleIdentifier raw "$c/Info.plist")" = io.github.jasper1515a.eyeotcco
           codesign --verify --deep --strict "$prior"
-          echo "e3670b22606929e3c7b0b6be1959680a997b7766d8e4118b37cc13f14ac952f8  $c/Resources/app/Eyeotcco.jar" | shasum -a 256 -c -
+          echo "ed4fa8f731b8e84ab5bc6cf21805278b49a23481303073f34f1a92a01e65ee7d  $c/Resources/app/Eyeotcco.jar" | shasum -a 256 -c -
           unzip -p "$c/Resources/app/Eyeotcco.jar" eyeotcco/RELEASE.md | cmp - RELEASE.md
           cmp "$oldc/Resources/updater/update-public.der" "$c/Resources/updater/update-public.der"
           mv "$c/MacOS/Eyeotcco" "$c/Resources/Eyeotcco-launch.sh"
