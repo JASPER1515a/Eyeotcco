@@ -1,0 +1,112 @@
+name: Attach both checked Eyeotcco 1.6.3 Mac archives to the draft
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stage-macos-163.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: eyeotcco-stage-verified-163
+  cancel-in-progress: false
+env:
+  GENERIC_SHA: d66212fdc81c1306c9cdb702ed5d4037c428467dfca5f62bb98b10fec16da41b
+jobs:
+  prepare:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # A draft release is visible only to users with write access. No checkout here.
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+      asset_id: ${{ steps.draft.outputs.asset_id }}
+    steps:
+      - name: Fetch the pinned common ZIP from the 1.6.3 draft
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -e '[.[] | select(.tag_name=="v1.6.3")] | select(length==1 and .[0].draft==true) | .[0]' > draft.json
+          release=$(jq -er '.id | numbers' draft.json)
+          asset=$(jq -er --arg digest "sha256:$GENERIC_SHA" '
+            [.assets[] | select(.name=="Eyeotcco-1.6.3-macOS.zip" and .state=="uploaded"
+              and .size==293133358 and (.digest==null or .digest==$digest))]
+            | select(length==1) | .[0].id | numbers' draft.json)
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > generic.zip
+          echo "$GENERIC_SHA  generic.zip" | sha256sum -c -
+          printf 'release_id=%s\nasset_id=%s\n' "$release" "$asset" >> "$GITHUB_OUTPUT"
+  stage:
+    needs: prepare
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Fetch the verified ARM archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52568092048
+          name: Eyeotcco-1.6.3-macOS-arm64
+          path: packages
+      - name: Fetch the verified Intel archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52567130379
+          name: Eyeotcco-1.6.3-macOS-x86_64
+          path: packages
+      - name: Verify both pinned package hashes from the successful build jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '4af71a32a01722c1946963c104dc0dd3b0fb15a052686807d06378131dc5a7da  packages/Eyeotcco-1.6.3-macOS-arm64.zip' | sha256sum -c -
+          echo '8a062b38aceaa47216e0c789f123eab1e7023d9401fa0f1c71d3e3e56708ce7b  packages/Eyeotcco-1.6.3-macOS-x86_64.zip' | sha256sum -c -
+      - name: Attach verified native ZIPs to the original draft only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          COMMON_ID: ${{ needs.prepare.outputs.asset_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ && "$COMMON_ID" =~ ^[0-9]+$ ]]
+          check_draft() {
+            gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" |
+              jq -e --argjson id "$RELEASE_ID" --argjson common "$COMMON_ID" '
+                select(.id==$id and .tag_name=="v1.6.3" and .draft==true
+                  and any(.assets[]; .id==$common and .name=="Eyeotcco-1.6.3-macOS.zip" and .state=="uploaded"))' > draft.json
+          }
+          check_draft
+          for arch in arm64 x86_64; do
+            file="packages/Eyeotcco-1.6.3-macOS-$arch.zip"
+            test -f "$file" && test ! -L "$file" || exit 1
+            sha256sum "$file" | cmp - "$file.sha256"
+            test "$(stat -c %s "$file")" -le 536870912
+          done
+          for arch in arm64 x86_64; do
+            file="packages/Eyeotcco-1.6.3-macOS-$arch.zip"
+            name=${file##*/}
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            size=$(stat -c %s "$file")
+            check_draft
+            # A rerun may find its own verified ZIP. Never replace an existing asset.
+            if jq -e --arg name "$name" 'all(.assets[]; .name!=$name)' draft.json >/dev/null; then
+              gh release upload v1.6.3 "$file" --repo "$GITHUB_REPOSITORY"
+              check_draft
+            fi
+            asset=$(jq -er --arg name "$name" --arg digest "sha256:$digest" --argjson size "$size" '
+              [.assets[] | select(.name==$name and .state=="uploaded" and .size==$size
+                and (.digest==null or .digest==$digest))] | select(length==1) | .[0].id | numbers' draft.json)
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" |
+              sha256sum | grep -Fx "$digest  -"
+            printf '%s   %s bytes   SHA256 %s\n' "$name" "$size" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          check_draft
