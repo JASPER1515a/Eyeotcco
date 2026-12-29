@@ -1,13 +1,18 @@
 name: Package and verify Eyeotcco 1.6.3 for macOS
 on:
   workflow_dispatch:
+    inputs:
+      native_arm:
+        description: Use an Apple Silicon host to run the bundled ARM JVM
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths: ['.github/workflows/package-macos-163.yml']
 permissions:
   contents: read
 concurrency:
-  group: eyeotcco-stage-macos-163-macos15
+  group: eyeotcco-stage-macos-163-bundles
   cancel-in-progress: true
 env:
   GENERIC_SHA: d66212fdc81c1306c9cdb702ed5d4037c428467dfca5f62bb98b10fec16da41b
@@ -47,13 +52,13 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-  native:
+  package:
     needs: prepare
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: ${{ inputs.native_arm && 'macos-26' || 'macos-15-intel' }}
             arch: arm64
             prior_sha: 5f2b6351bb9d31e4892a22b34d216b1f634dcb66e6aa077d46e315713a49be30
           - runner: macos-15-intel
@@ -80,7 +85,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(uname -m)" = "$ARCH"
+          host=$(uname -m)
+          if [[ "$host" != "$ARCH" ]]; then
+            test "$host/$ARCH" = x86_64/arm64
+            echo "Cross-packaging arm64 on Intel. Testing Java code with host Java 17 and verifying the bundled arm64 runtime byte for byte." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(tr -d '\r\n' < VERSION)" = 1.6.3
           origin="https://github.com/$GITHUB_REPOSITORY/releases/download"
@@ -152,10 +161,14 @@ jobs:
           }
           JAVA
           "$JAVA_HOME/bin/javac" --release 17 -cp "$oldc/Resources/updater" -d mac-tests mac-tests/ArchiveProbe.java
-          "$oldc/runtime/bin/java" -cp "mac-tests:$oldc/Resources/updater" ArchiveProbe "$archive"
+          prior_java="$oldc/runtime/bin/java"
+          if [[ "$(uname -m)" != "$ARCH" ]]; then prior_java="$JAVA_HOME/bin/java"; fi
+          "$prior_java" -cp "mac-tests:$oldc/Resources/updater" ArchiveProbe "$archive"
           ditto -x -k "$archive" verify
           actual="verify/Eyeotcco-1.6.3-macOS/Eyeotcco.app"
           codesign --verify --deep --strict "$actual"
+          lipo "$actual/Contents/MacOS/Eyeotcco" -verify_arch "$ARCH"
+          lipo "$actual/Contents/runtime/bin/java" -verify_arch "$ARCH"
           diff -qr "$oldc/runtime" "$actual/Contents/runtime"
           cmp "$c/Resources/app/Eyeotcco.jar" "$actual/Contents/Resources/app/Eyeotcco.jar"
           resource="$actual/Contents/Resources"
@@ -163,10 +176,12 @@ jobs:
           cp="$app/Eyeotcco.jar:$app/MabiIcco.jar:$app/lib/flatlaf/*:$app/lib/commons-compress/*"
           "$JAVA_HOME/bin/javac" -encoding UTF-8 --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -cp "$cp" -d mac-tests tests/MacRuntimeSmoke.java tests/MobileExportCompressionRegression.java tests/ChordPickerRegression.java tests/SwingTimingRegression.java tests/SwingGridRegression.java tests/MacSoundpackSmoke.java tests/PcSoundProfileRegression.java
           mkdir mac-tests/home
+          editor_java="$actual/Contents/runtime/bin/java"
+          if [[ "$(uname -m)" != "$ARCH" ]]; then editor_java="$JAVA_HOME/bin/java"; fi
+          java_cmd=("$editor_java" "@$resource/java-options" -Djava.awt.headless=true "-Duser.home=$PWD/mac-tests/home" -cp "mac-tests:$cp")
           for cls in MacRuntimeSmoke MobileExportCompressionRegression jp.fourthline.mabiicco.ui.editor.ChordPickerRegression jp.fourthline.mabiicco.ui.editor.SwingTimingRegression jp.fourthline.mabiicco.ui.editor.SwingGridRegression; do
-            "$actual/Contents/runtime/bin/java" "@$resource/java-options" -Djava.awt.headless=true "-Duser.home=$PWD/mac-tests/home" -cp "mac-tests:$cp" "$cls"
+            "${java_cmd[@]}" "$cls"
           done
-          java_cmd=("$actual/Contents/runtime/bin/java" "@$resource/java-options" -Djava.awt.headless=true "-Duser.home=$PWD/mac-tests/home" -cp "mac-tests:$cp")
           "${java_cmd[@]}" MacSoundpackSmoke "$actual"
           "${java_cmd[@]}" jp.fourthline.mabiicco.midi.PcSoundProfileRegression "$PWD/$resource/soundpack/Sorisomun_Complete.dls" "$PWD/$resource/soundpack/Spirit"
           test "$(stat -f '%z' "$archive")" -le 536870912
@@ -180,7 +195,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   stage:
-    needs: [prepare, native]
+    needs: [prepare, package]
     if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
