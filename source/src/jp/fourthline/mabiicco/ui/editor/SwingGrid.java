@@ -26,6 +26,12 @@ public final class SwingGrid {
         int earliest = Integer.MAX_VALUE;
         int latest;
 
+        void merge(Pair other) {
+            anchored |= other.anchored;
+            earliest = Math.min(earliest, other.earliest);
+            latest = Math.max(latest, other.latest);
+        }
+
         int match(int[] splits, int tolerance) {
             // An extra attack (a full triplet, for example) must not be mistaken for swing.
             int best = -1;
@@ -55,9 +61,10 @@ public final class SwingGrid {
         for (int i = 0; i < splits.length; i++) splits[i] = split(unit, RATIOS[i][0], RATIOS[i][1]);
 
         var pairs = new HashMap<Integer, Pair>();
-        boolean shortGrid = false;
         for (var track : score.getTrackList()) {
             for (var part : track.getMMLEventList()) {
+                var local = new HashMap<Integer, Pair>();
+                boolean shortGrid = false;
                 for (var note : part.getMMLNoteEventList()) {
                     if (note.getVelocity() == 0 || note.isMute() || note.getTick() <= 0) continue;
                     int tick = note.getTickOffset();
@@ -67,7 +74,7 @@ public final class SwingGrid {
                     int bar = measure.measuredTick();
                     int start = bar + (tick + tolerance - bar) / pair * pair;
                     if (start + pair > bar + measure.getMeasureTick()) continue;
-                    var slot = pairs.computeIfAbsent(start, ignored -> new Pair());
+                    var slot = local.computeIfAbsent(start, ignored -> new Pair());
                     int offset = tick - start;
                     if (offset <= tolerance) {
                         slot.anchored = true;
@@ -81,9 +88,16 @@ public final class SwingGrid {
                         slot.latest = Math.max(slot.latest, offset);
                     }
                 }
+                // A sixteenth accompaniment must not obscure a concurrent
+                // eighth rhythm, or vice versa. Still count a doubled slot once.
+                if (unit == 16 && !shortGrid) continue;
+                for (var entry : local.entrySet()) {
+                    var slot = entry.getValue();
+                    if (slot.latest > 0 && slot.latest - slot.earliest > 2 * tolerance) continue;
+                    pairs.computeIfAbsent(entry.getKey(), ignored -> new Pair()).merge(slot);
+                }
             }
         }
-        if (unit == 16 && !shortGrid) return null;
 
         int[] votes = new int[splits.length];
         int[] anchored = new int[splits.length];

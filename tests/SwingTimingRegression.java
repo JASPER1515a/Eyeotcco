@@ -8,7 +8,9 @@ import jp.fourthline.mmlTools.MMLScore;
 import jp.fourthline.mmlTools.MMLTempoEvent;
 import jp.fourthline.mmlTools.MMLTrack;
 import jp.fourthline.mmlTools.Marker;
+import jp.fourthline.mmlTools.MMLConverter;
 import jp.fourthline.mmlTools.TimeSignature;
+import jp.fourthline.mmlTools.core.MMLTickTable;
 
 public final class SwingTimingRegression {
     private static void check(boolean ok, String reason) {
@@ -104,11 +106,8 @@ public final class SwingTimingRegression {
         var sixteenths = score("MML@l16cdef,r16e8d16,,;");
         var eighthSwing = SwingTiming.apply(sixteenths, 8, 2, 1);
         var sixteenthSwing = SwingTiming.apply(sixteenths, 16, 2, 1);
-        event(eighthSwing, 0, 0, 0, 0, 32);
-        event(eighthSwing, 0, 0, 1, 32, 32);
-        event(eighthSwing, 0, 0, 2, 64, 16);
-        event(eighthSwing, 0, 0, 3, 80, 16);
-        event(eighthSwing, 0, 1, 0, 32, 48);
+        for (int i = 0; i < 4; i++) event(eighthSwing, 0, 0, i, 24 * i, 24);
+        event(eighthSwing, 0, 1, 0, 24, 48);
         event(sixteenthSwing, 0, 0, 0, 0, 32);
         event(sixteenthSwing, 0, 0, 1, 32, 16);
         event(sixteenthSwing, 0, 0, 2, 48, 32);
@@ -122,6 +121,70 @@ public final class SwingTimingRegression {
         var shifted = reopen(SwingTiming.apply(late, 8, 2, 1));
         check(shifted.getTrack(0).getCommonStartOffset() == 96, "common offset");
         event(shifted, 0, 0, 0, 160, 32);
+    }
+
+    private static void isolatedUnits() throws Exception {
+        var source = score("MML@c8d8e16f16g8a8b16c16d8e8,l16cdefgabc,r16e8d16r8e8,;");
+        var saved = source.getObjectState();
+        for (boolean stabilize : new boolean[] {false, true}) {
+            var result = reopen(SwingDialog.convert(source, 8, 1, 1, 2, 1, 0, stabilize));
+            event(result, 0, 0, 0, 0, 64);
+            event(result, 0, 0, 1, 64, 32);
+            event(result, 0, 0, 2, 96, 24);
+            event(result, 0, 0, 3, 120, 24);
+            event(result, 0, 0, 4, 144, 48);
+            event(result, 0, 0, 5, 192, 48);
+            event(result, 0, 0, 6, 240, 24);
+            event(result, 0, 0, 7, 264, 24);
+            event(result, 0, 0, 8, 288, 64);
+            event(result, 0, 0, 9, 352, 32);
+            for (int i = 0; i < 8; i++) event(result, 0, 1, i, i * 24, 24);
+            event(result, 0, 2, 0, 24, 48);
+            event(result, 0, 2, 1, 72, 24);
+            event(result, 0, 2, 2, 160, 32);
+            check(Arrays.equals(saved, source.getObjectState()), "source mutated");
+        }
+    }
+
+    private static void triplets() throws Exception {
+        // A 32-tick attack in a longer triplet can coincide with the
+        // offbeat of a swung sixteenth. It must survive unswinging that part.
+        var overlap = score("MML@l12cdefga,l12cd24ef24,,;");
+        for (boolean include : new boolean[]{true, false}) {
+            var straight = SwingDialog.convert(overlap, 16, 2, 1, 1, 1, 0, true, include);
+            for (int i = 0; i < 6; i++) event(straight, 0, 0, i, 32 * i, 32);
+            for (int i = 0; i < 4; i++) event(straight, 0, 1, i, 24 * i, 24);
+        }
+        for (int unit : new int[]{8,16}) {
+            int pair = unit == 8 ? 96 : 48;
+            int third = pair / 3;
+            int first = unit == 8 ? 43 : 20;
+            var source = score(unit == 8 ? "MML@l12cde,l16cdef,c8d8;" : "MML@l24cde,l32cdef,c16d16;");
+            for (boolean align : new boolean[]{false, true}) {
+                var plain = SwingDialog.convert(source, unit, 1, 1, 2, 1, 0, align);
+                for (int i = 0; i < 3; i++) event(plain, 0, 0, i, third * i, third);
+                var with = reopen(SwingDialog.convert(source, unit, 1, 1, 2, 1, 0, align, true));
+                event(with, 0, 0, 0, 0, first);
+                event(with, 0, 0, 1, first, third);
+                event(with, 0, 0, 2, first + third, pair - third - first);
+                for (int i = 0; i < 4; i++) event(with, 0, 1, i, pair / 4 * i, pair / 4);
+                event(with, 0, 2, 1, 2 * third, third);
+                var back = reopen(SwingDialog.convert(with, unit, 2, 1, 1, 1, 0, align, true));
+                for (int i = 0; i < 3; i++) event(back, 0, 0, i, third * i, third);
+                var late = SwingDialog.convert(plain, unit, 2, 1, 2, 1, 0, align, true);
+                event(late, 0, 0, 0, 0, first);
+                event(late, 0, 2, 0, 0, 2 * third);
+                for (int[] ratio : new int[][]{{2,1}, {3,2}, {3,1}, {1,2}}) {
+                    var swung = SwingDialog.convert(source, unit, 1, 1, ratio[0], ratio[1], 0, align, true);
+                    var parts = swung.getTrack(0).getMMLEventList().stream().filter(p -> !p.isEmpty()).toList();
+                    var mobile = new MMLConverter(MMLTickTable.Switch.MB).convertMML(parts);
+                    var restored = SwingDialog.convert(score(mobile), unit, ratio[0], ratio[1], 1, 1, 0, align, true);
+                    for (int i = 0; i < 3; i++) event(restored, 0, 0, i, third * i, third);
+                    for (int i = 0; i < 4; i++) event(restored, 0, 1, i, pair / 4 * i, pair / 4);
+                    for (int i = 0; i < 2; i++) event(restored, 0, 2, i, pair / 2 * i, pair / 2);
+                }
+            }
+        }
     }
 
     private static void oddMeter() throws Exception {
@@ -164,12 +227,16 @@ public final class SwingTimingRegression {
         reject(live, 8, 0, 1);
         reject(live, 8, 1, -1);
         reject(live, 16, Integer.MAX_VALUE, 1);
-        reject(score("MML@c8d8,r8c64,,;"), 8, 2, 1);
-        reject(score("MML@c8r64d8,,;"), 8, 2, 1);
-        reject(score("MML@c8&c64,,;"), 8, 2, 1);
+        reject(live, 8, 1, 24);
+        var shortNotes = SwingTiming.apply(score("MML@c8d8,r8c64,c8r64d8,c8&c64;"), 8, 2, 1);
+        event(shortNotes, 0, 0, 0, 0, 64);
+        event(shortNotes, 0, 1, 0, 48, 6);
+        event(shortNotes, 0, 2, 0, 0, 48);
+        event(shortNotes, 0, 2, 1, 54, 48);
+        check(event(shortNotes, 0, 3, 0, 0, 54).getPreservedTieOffsets().equals(List.of(48)), "short tie");
         var offset = new MMLScore();
         offset.addTrack(new MMLTrack(24, 0, 0).setMML("MML@r32d8,,;"));
-        reject(offset, 8, 1, 2);
+        event(SwingTiming.apply(offset, 8, 1, 2), 0, 0, 0, 36, 48);
     }
 
     private static void stable() throws Exception {
@@ -195,8 +262,7 @@ public final class SwingTimingRegression {
         var twice = SwingTiming.stabilized(converted, 8, inferred[0], inferred[1], 2, 1);
         check(Arrays.equals(twice.getObjectState(), converted.getObjectState()), "double swing");
         var small = reopen(SwingTiming.stabilized(score("MML@l32cdefgab>c,,;"),16,1,1,3,2));
-        event(small,0,0,2,28,8);
-        event(small,0,0,3,36,12);
+        for (int i = 0; i < 8; i++) event(small, 0, 0, i, i * 12, 12);
         check(small.getTotalTickLength()==96, "split drift");
         var empty = new MMLScore();
         empty.addTrack(new MMLTrack());
@@ -205,6 +271,8 @@ public final class SwingTimingRegression {
     }
 
     public static void main(String[] args) throws Exception {
+        isolatedUnits();
+        triplets();
         stable();
         allParts();
         ratios();

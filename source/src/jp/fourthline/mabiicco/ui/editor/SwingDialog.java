@@ -21,6 +21,10 @@ public final class SwingDialog {
     private record Ratio(int a, int b, String label) {
         int first(int pair) { return SwingGrid.split(pair == MMLTickTable.TPQN ? 8 : 16, a, b); }
         String ticks(int pair) { return first(pair) + " + " + (pair - first(pair)); }
+        String thirds(int pair) {
+            int lead = SwingTiming.tripletFirst(pair, first(pair));
+            return lead + " + " + pair / 3 + " + " + (pair - lead - pair / 3);
+        }
         @Override public String toString() { return a + ":" + b + "   " + label; }
     }
     private static final Ratio[] RATIOS = {
@@ -68,6 +72,13 @@ public final class SwingDialog {
         final Previous last = prior;
         var detected = new JLabel();
         var stabilize = new JCheckBox(text("Stabilize note timing", "노트 안정화", "音符のタイミングを安定化"), !marked || swingUnit != 0);
+        var triplets = new JCheckBox(text("Apply swing to existing triplets", "3연음에도 스윙 적용", "既存の3連符にもスウィングを適用"));
+        triplets.setName("swing.triplets");
+        triplets.setToolTipText(text("Includes groups of three consecutive notes that fill one pair.",
+                "기준 음표 두 개 길이를 채우는 연속된 3연음에 적용합니다.",
+                "基準の音符2つ分を埋める、連続した3連符に適用します。"));
+        var tripletPreview = new JLabel();
+        tripletPreview.setName("swing.tripletPreview");
         var to = new JComboBox<>(RATIOS);
         to.setSelectedItem(RATIOS[2]);
         Runnable lookup = () -> {
@@ -107,12 +118,20 @@ public final class SwingDialog {
             fields.add(to);
             fields.add(new JLabel(text("Pair length (ticks)", "두 음의 길이 (틱)", "音符の長さ (ティック)")));
             fields.add(preview);
+            fields.add(triplets);
+            fields.add(tripletPreview);
         }
         Runnable update = () -> {
             int pair = MMLTickTable.TPQN / (unit.getSelectedIndex() + 1);
             var a = (Ratio)from.getSelectedItem();
             var b = (Ratio)to.getSelectedItem();
             preview.setText(a.ticks(pair) + "  →  " + b.ticks(pair));
+            // Previously swung pairs may still be accompanied by straight triplets.
+            String before = a == RATIOS[0] ? a.thirds(pair) + "  →  "
+                    : text("Result  ", "적용 후  ", "変換後  ");
+            tripletPreview.setText(triplets.isSelected() ? before + b.thirds(pair)
+                    : text("Keep original triplet timing", "기존 3연음 유지", "元の3連符を維持"));
+            tripletPreview.setEnabled(triplets.isSelected());
             warning.setText(pair == 48 && b == RATIOS[1]
                     ? text("Approximate 3:2 as 28 + 20 ticks for mobile.", "모바일 호환을 위해 3:2에 가까운 28 + 20틱을 사용합니다.",
                            "モバイル互換のため3:2に近い28 + 20ティックを使います。")
@@ -123,6 +142,7 @@ public final class SwingDialog {
         unit.addActionListener(e -> { lookup.run(); update.run(); });
         from.addActionListener(e -> update.run());
         to.addActionListener(e -> update.run());
+        triplets.addActionListener(e -> update.run());
         update.run();
         var content = new java.util.ArrayList<Object>();
         if (marked) {
@@ -160,9 +180,10 @@ public final class SwingDialog {
                 var a = (Ratio)from.getSelectedItem();
                 var b = empty ? a : (Ratio)to.getSelectedItem();
                 boolean align = !empty && stabilize.isSelected();
-                if (a == b && !useBpm.isSelected() && !align) return score;
+                if (a == b && !useBpm.isSelected() && !align && !triplets.isSelected()) return score;
                 if (useBpm.isSelected()) tempo.commitEdit();
-                var result = convert(score, value, a.a, a.b, b.a, b.b, useBpm.isSelected() ? (int)tempo.getValue() : 0, align);
+                var result = convert(score, value, a.a, a.b, b.a, b.b, useBpm.isSelected() ? (int)tempo.getValue() : 0,
+                        align, !empty && triplets.isSelected());
                 if (!empty) previous.put(result, new Previous(result.getObjectState(), value, b));
                 return result;
             } catch (Exception ex) {
@@ -172,8 +193,12 @@ public final class SwingDialog {
     }
 
     static MMLScore convert(MMLScore score, int unit, int a, int b, int c, int d, int bpm, boolean align) throws Exception {
-        MMLScore result = align ? SwingTiming.stabilized(score, unit, a, b, c, d)
-                                : SwingTiming.apply(score, unit, a, b, c, d);
+        return convert(score, unit, a, b, c, d, bpm, align, false);
+    }
+
+    static MMLScore convert(MMLScore score, int unit, int a, int b, int c, int d,
+                            int bpm, boolean align, boolean triplets) throws Exception {
+        MMLScore result = SwingTiming.apply(score, unit, a, b, c, d, align, triplets);
         if (bpm != 0) {
             new MMLTempoEvent(bpm, 0).appendToListElement(result.getTempoEventList());
             result.generateAll();

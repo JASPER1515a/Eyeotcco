@@ -109,11 +109,28 @@ public final class SwingGridRegression {
         expect(tied, 8);
     }
 
+    private static void mixedParts() throws Exception {
+        var score = new MMLScore();
+        score.addTrack(new MMLTrack().setMML("MML@l8cdef,l16cdefgabc,;"));
+        score.generateAll();
+        expect(score, 8, 1, 1);
+        expect(score, 16, 1, 1);
+        var swung = SwingTiming.apply(score, 8, 2, 1);
+        var reopened = new MMLScore();
+        reopened.putObjectState(swung.getObjectState());
+        reopened.generateAll();
+        expect(reopened, 8, 2, 1);
+        expect(reopened, 16, 1, 1);
+        var restored = SwingTiming.apply(reopened, 8, 2, 1, 1, 1);
+        check(Arrays.equals(score.getObjectState(), restored.getObjectState()), "mixed part restore");
+    }
+
     public static void main(String[] args) throws Exception {
         roundTrip();
         jitterAndBars();
         sparseChords();
         rejectAmbiguous();
+        mixedParts();
         System.out.println("PASS swing grid inference, reopened ratios, jitter, meter changes and ambiguous attacks");
     }
 }

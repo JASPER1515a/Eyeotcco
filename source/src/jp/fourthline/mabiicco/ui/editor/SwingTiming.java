@@ -3,6 +3,11 @@ package jp.fourthline.mabiicco.ui.editor;
 import static jp.fourthline.mabiicco.AppLanguage.text;
 
 import java.io.ByteArrayInputStream;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import jp.fourthline.mmlTools.MMLEvent;
 import jp.fourthline.mmlTools.MMLExceptionList;
 import jp.fourthline.mmlTools.MMLNoteEvent;
@@ -15,12 +20,12 @@ import jp.fourthline.mmlTools.core.MMLTickTable;
 import jp.fourthline.mmlTools.core.MMLTicks;
 import jp.fourthline.mmlTools.core.MMLException;
 
-/** Maps absolute note edges through one shared, bar-relative swing grid. */
+/** Change only complete, bar-relative pairs on the selected grid in each part. */
 public final class SwingTiming {
     private static final int MIN = MMLTicks.minimumTick();
     private final MMLScore source;
     private final int unit, pair, from, to;
-    private boolean stabilize;
+    private final boolean stabilize, includeTriplets;
 
     /** Check the actual mobile duration table, including tied representations. */
     private static final boolean[] supported = mobileLengths();
@@ -41,11 +46,14 @@ public final class SwingTiming {
         return ticks >= supported.length || (ticks >= MIN && supported[ticks]);
     }
 
-    private SwingTiming(MMLScore source, int unit, int fromFirst, int fromSecond, int first, int second) {
+    private SwingTiming(MMLScore source, int unit, int fromFirst, int fromSecond, int first, int second,
+                        boolean stabilize, boolean includeTriplets) {
         if (unit != 8 && unit != 16) throw new IllegalArgumentException(text(
                 "Choose eighth or sixteenth notes.", "8분음표 또는 16분음표를 선택하세요.", "8分音符または16分音符を選んでください。"));
         this.source = source;
         this.unit = unit;
+        this.stabilize = stabilize;
+        this.includeTriplets = includeTriplets;
         pair = 8 * MMLTickTable.TPQN / unit;
         from = division(fromFirst, fromSecond);
         to = division(first, second);
@@ -59,13 +67,61 @@ public final class SwingTiming {
     /** Remap an existing swing ratio. A destination of 1:1 restores straight pair subdivisions. */
     public static MMLScore apply(MMLScore source, int unit, int fromFirst, int fromSecond,
                                  int first, int second) throws Exception {
-        return new SwingTiming(source, unit, fromFirst, fromSecond, first, second).transform();
+        return apply(source, unit, fromFirst, fromSecond, first, second, false, false);
     }
 
     static MMLScore stabilized(MMLScore source, int unit, int a, int b, int c, int d) throws Exception {
-        var timing = new SwingTiming(source, unit, a, b, c, d);
-        timing.stabilize = true;
-        return timing.transform();
+        return apply(source, unit, a, b, c, d, true, false);
+    }
+
+    static MMLScore apply(MMLScore source, int unit, int a, int b, int c, int d,
+                          boolean stabilize, boolean includeTriplets) throws Exception {
+        return new SwingTiming(source, unit, a, b, c, d, stabilize, includeTriplets).transform();
+    }
+
+    // Keep the middle third intact. Divide the other two thirds in the same
+    // ratio as the pair, rounding to a mobile-safe duration on both ends.
+    static int tripletFirst(int pair, int split) {
+        int outer = 2 * (pair / 3);
+        int ideal = (2 * split + 1) / 3;
+        for (int radius = 0; radius <= outer; radius++) {
+            for (int n : new int[]{ideal - radius, ideal + radius}) {
+                if (valid(n) && valid(outer - n)) return n;
+            }
+        }
+        return pair / 3;
+    }
+
+    private boolean completeTriplet(List<MMLNoteEvent> notes, int index, int span) {
+        if (index + 2 >= notes.size()) return false;
+        var a = notes.get(index);
+        var b = notes.get(index + 1);
+        var c = notes.get(index + 2);
+        int start = a.getTickOffset();
+        if (a.getEndTick() != b.getTickOffset() || b.getTick() != span / 3
+                || b.getEndTick() != c.getTickOffset() || c.getEndTick() != start + span) return false;
+        var measure = new Measure(source, start);
+        int bar = measure.measuredTick();
+        return (start - bar) % span == 0 && start + span <= bar + measure.getMeasureTick();
+    }
+
+    private Map<Integer, Integer> tripletEdges(List<MMLNoteEvent> notes) {
+        if (!includeTriplets) return Map.of();
+        var edges = new HashMap<Integer, Integer>();
+        int third = pair / 3;
+        int before = tripletFirst(pair, from);
+        int after = tripletFirst(pair, to);
+        for (int i = 0; i + 2 < notes.size(); i++) {
+            var a = notes.get(i);
+            // Straight triplets can coexist with pairs that were swung earlier.
+            if (a.getTick() == after || (a.getTick() != before && a.getTick() != third)) continue;
+            if (!completeTriplet(notes, i, pair)) continue;
+            int start = a.getTickOffset();
+            edges.put(a.getEndTick(), start + after);
+            edges.put(notes.get(i + 1).getEndTick(), start + after + third);
+            i += 2;
+        }
+        return edges;
     }
 
     private int division(int first, int second) {
@@ -77,35 +133,69 @@ public final class SwingTiming {
         return split;
     }
 
-    private int map(int tick) {
+    private int tolerance() {
+        return stabilize ? (unit == 8 ? 3 : 2) : 0;
+    }
+
+    // A midpoint may be shared by two eighths or by the middle two of four
+    // sixteenths. Decide for the whole pair before moving either endpoint.
+    private Set<Integer> protectedPairs(List<MMLNoteEvent> notes, int origin) {
+        var keep = new HashSet<Integer>();
+        int bar = Measure.measuredTick(source, origin);
+        if ((origin - bar) % pair != 0) keep.add(origin - (origin - bar) % pair);
+        for (int i = 0; i < notes.size(); i++) {
+            var note = notes.get(i);
+            // A longer triplet has an attack at tick 32 too, but it spans
+            // both sixteenth pairs. Do not straighten only half of it.
+            if (unit == 16 && note.getTick() == 2 * pair / 3 && completeTriplet(notes, i, 2 * pair)) {
+                keep.add(note.getTickOffset());
+                keep.add(note.getTickOffset() + pair);
+            }
+            checkEdge(keep, note.getTickOffset());
+            checkEdge(keep, note.getEndTick());
+            if (!notationInsideSwing(note)) {
+                for (int offset : note.getPreservedTieOffsets()) checkEdge(keep, note.getTickOffset() + offset);
+            }
+        }
+        return keep;
+    }
+
+    // A duration such as 58 ticks is written as 48 & 10 in MMI. On reload
+    // that spelling must not turn one swung note into two rhythmic attacks.
+    private boolean notationInsideSwing(MMLNoteEvent note) {
+        if (from * 2 == pair || !note.hasPreservedTieOffsets()) return false;
+        int tick = note.getTickOffset();
+        int within = (tick - Measure.measuredTick(source, tick)) % pair;
+        return (within == 0 && note.getTick() == from)
+                || (within == from && note.getTick() == pair - from);
+    }
+
+    private void checkEdge(Set<Integer> keep, int tick) {
+        int within = (tick - Measure.measuredTick(source, tick)) % pair;
+        int tolerance = tolerance();
+        if (within > tolerance && pair - within > tolerance && Math.abs(within - from) > tolerance) {
+            keep.add(tick - within);
+        }
+    }
+
+    private int map(int tick, Set<Integer> keep, Map<Integer, Integer> triplets) {
+        Integer edge = triplets.get(tick);
+        if (edge != null) return edge;
         if (from == to && !stabilize) return tick;
         var measure = new Measure(source, tick);
         int bar = measure.measuredTick();
         int within = (tick - bar) % pair;
         int start = tick - within;
         // An unmatched final subdivision in 3/8, 5/8, etc. never borrows from the next bar.
-        if (within == 0 || start + pair > bar + measure.getMeasureTick()) return tick;
+        if (within == 0 || start + pair > bar + measure.getMeasureTick() || keep.contains(start)) return tick;
         // Stabilize absolute edges only. Never add a rounding error to the next pair.
         if (stabilize) {
-            int tolerance = unit == 8 ? 3 : 2;
+            int tolerance = tolerance();
             if (within <= tolerance) return start;
             if (pair - within <= tolerance) return start + pair;
             if (Math.abs(within - from) <= tolerance) return start + to;
         }
-        if (within <= from) return start + inner(within, from, to);
-        return start + to + inner(within - from, pair - from, pair - to);
-    }
-
-    private int inner(int offset, int oldSpan, int newSpan) {
-        int target = (offset * newSpan + oldSpan / 2) / oldSpan;
-        if (!stabilize || offset == oldSpan || from == to) return target;
-        // If a subdivision lands on an unsupported length, move the shared
-        // boundary by at most two ticks while retaining the exact pair length.
-        for (int delta : new int[]{0, -1, 1, -2, 2}) {
-            int candidate = target + delta;
-            if (valid(candidate) && valid(newSpan - candidate)) return candidate;
-        }
-        return target;
+        return within == from ? start + to : tick;
     }
 
     private MMLScore transform() throws Exception {
@@ -136,10 +226,12 @@ public final class SwingTiming {
         var notes = original.getMMLEventAtIndex(part).getMMLNoteEventList();
         var events = target.getMMLEventAtIndex(part).getMMLNoteEventList();
         events.clear();
+        var keep = protectedPairs(notes, original.getStartOffset(part));
+        var triplets = tripletEdges(notes);
         int lastEnd = target.getStartOffset(part);
         for (int i = 0; i < notes.size(); i++) {
             var n = notes.get(i);
-            int start = map(n.getTickOffset()), end = map(n.getEndTick());
+            int start = map(n.getTickOffset(), keep, triplets), end = map(n.getEndTick(), keep, triplets);
             int gap = start - lastEnd;
             int oldEnd = i == 0 ? original.getStartOffset(part) : notes.get(i - 1).getEndTick();
             if (gap < 0 || (gap > 0 && gap < MIN) || end >= MMLEvent.MAX_TICK ||
@@ -152,8 +244,15 @@ public final class SwingTiming {
             event.setTuningNote(n.getTuningBase());
             event.setTieToNext(n.isTieToNext());
             int previous = start;
+            boolean respell = n.getTick() != end - start && (notationInsideSwing(n)
+                    || triplets.containsKey(n.getTickOffset()) || triplets.containsKey(n.getEndTick()));
             for (int offset : n.getPreservedTieOffsets()) {
-                int boundary = map(n.getTickOffset() + offset);
+                int boundary = respell
+                        ? start + (offset * (end - start) + n.getTick() / 2) / n.getTick()
+                        : map(n.getTickOffset() + offset, keep, triplets);
+                // A mobile export may need several tied tokens for a single note.
+                // Let the writer choose a new spelling if an old split no longer fits.
+                if (respell && (!valid(boundary - previous) || !valid(end - boundary))) continue;
                 if (boundary - previous < MIN) throw tooShort(track, part, n);
                 if (stabilize && !valid(boundary - previous)) throw unstable(track, part, n);
                 event.addTieOffset(boundary - start);
