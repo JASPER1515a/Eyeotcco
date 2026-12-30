@@ -284,7 +284,7 @@ public final class MabiDLS {
 			e.printStackTrace();
 		}
 
-		loadPcProfile();
+		if (MabiIccoProperties.getInstance().soundEnv.get() == SoundEnv.MABINOGI) loadPcProfile();
 		rebuildSoundProfile();
 		for (var inst : selectedInsts) {
 			this.synthesizer.loadInstrument(inst.getInstrument());
@@ -294,20 +294,99 @@ public final class MabiDLS {
 	}
 
 	public List<File> loadingDLSFiles(List<File> fileList, DoubleConsumer progress) throws IOException {
-		selectedProfileLoaded = true;
 		var loader = new DLSLoader(fileList);
+		// Startup must report an unavailable selection as empty so that the user
+		// can choose another pack. Live replacements instead reject an empty bank.
+		List<File> loaded;
+		if (loader.getFileList().isEmpty()) {
+			selectedInsts.clear();
+			instsMap.clear();
+			loaded = List.of();
+		} else {
+			loaded = loader.load(progress, selectedInsts, instsMap);
+		}
+		selectedProfileLoaded = true;
 		recordedSlurs.clear();
-		var loaded = loader.load(progress, selectedInsts, instsMap);
 		loadPcProfile();
 		rebuildSoundProfile();
 		allLoaded = false;
 		return loaded;
 	}
 
+	/** Prepare the replacement before touching the active synth. A modal settings
+	 * dialog prevents score edits while its worker reads the DLS files. */
+	public void replaceDlsFiles(List<File> files, MMLScore score) throws IOException {
+		var candidate = new ArrayList<InstClass>();
+		var byFile = new LinkedHashMap<File, List<InstClass>>();
+		new DLSLoader(files).load(null, candidate, byFile);
+		if (candidate.stream().noneMatch(i -> InstType.MAIN_INST_LIST.contains(i.getType()))) {
+			throw new IOException(jp.fourthline.mabiicco.AppLanguage.text(
+					"No playable instruments were found.", "사용할 수 있는 악기가 없습니다.", "使用できる楽器がありません。"));
+		}
+		installDls(candidate, byFile, score);
+	}
+
+	private synchronized void installDls(List<InstClass> candidate, Map<File, List<InstClass>> byFile,
+			MMLScore score) throws IOException {
+		if ((sequencer != null && sequencer.isRunning()) || (wavout != null && wavout.isRec())) {
+			throw new IOException(jp.fourthline.mabiicco.AppLanguage.text(
+					"Stop playback or recording first.", "재생이나 녹음을 먼저 멈춰 주세요.", "再生または録音を停止してください。"));
+		}
+		var oldSelected = List.copyOf(selectedInsts);
+		var oldFiles = new LinkedHashMap<>(instsMap);
+		var oldSlurs = new java.util.IdentityHashMap<>(recordedSlurs);
+		boolean oldProfile = selectedProfileLoaded;
+		boolean oldAllLoaded = allLoaded;
+		// Logical equality only compares program IDs. Compare actual soundbank
+		// objects here, including the extra patches used for recorded slurs.
+		var oldLoaded = synthesizer == null ? new Instrument[0] : synthesizer.getLoadedInstruments();
+		var banks = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Soundbank, Boolean>());
+		for (var inst : insts) {
+			if (inst.getInstrument() != null) banks.add(inst.getInstrument().getSoundbank());
+		}
+		loadPcProfile();
+		silencePreview();
+		try {
+			for (var inst : oldLoaded) {
+				if (banks.contains(inst.getSoundbank())) synthesizer.unloadInstrument(inst);
+			}
+			selectedInsts.clear();
+			selectedInsts.addAll(candidate);
+			instsMap.clear();
+			instsMap.putAll(byFile);
+			selectedProfileLoaded = true;
+			recordedSlurs.clear();
+			allLoaded = false;
+			rebuildSoundProfile(false);
+			if (synthesizer != null && score != null) {
+				loadRequiredInstruments(score);
+				updateMidiControl(score);
+			}
+		} catch (RuntimeException failure) {
+			selectedInsts.clear();
+			selectedInsts.addAll(oldSelected);
+			instsMap.clear();
+			instsMap.putAll(oldFiles);
+			selectedProfileLoaded = oldProfile;
+			recordedSlurs.clear();
+			recordedSlurs.putAll(oldSlurs);
+			allLoaded = oldAllLoaded;
+			rebuildSoundProfile();
+			if (synthesizer != null) {
+				for (var inst : synthesizer.getLoadedInstruments()) {
+					if (Arrays.stream(oldLoaded).noneMatch(old -> old == inst)) synthesizer.unloadInstrument(inst);
+				}
+				for (var inst : oldLoaded) synthesizer.loadInstrument(inst);
+				if (score != null) updateMidiControl(score);
+			}
+			throw new IOException(failure);
+		}
+		InstClass.useDlsNames();
+	}
+
 	private void loadPcProfile() {
 		if (pcProfileLoaded) return;
 		pcProfileLoaded = true;
-		if (MabiIccoProperties.getInstance().soundEnv.get() != SoundEnv.MABINOGI) return;
 		for (File file : MabiIccoProperties.getInstance().getPcDlsFiles()) {
 			try {
 				for (InstClass inst : InstClass.loadDLS(file)) {
@@ -321,8 +400,12 @@ public final class MabiDLS {
 	}
 
 	private void rebuildSoundProfile() {
-		insts.clear();
 		boolean pc = MabiIccoProperties.getInstance().pcMabinogiEditing.get() && isPcSoundAvailable();
+		rebuildSoundProfile(pc);
+	}
+
+	private void rebuildSoundProfile(boolean pc) {
+		insts.clear();
 		List<InstClass> first = pc ? pcInsts : selectedInsts;
 		List<InstClass> second = pc ? selectedInsts : pcInsts;
 		insts.addAll(first);
@@ -344,10 +427,7 @@ public final class MabiDLS {
 		if (pc && !isPcSoundAvailable()) return false;
 		if (sequencer != null) { sequencer.stop(); clearRangeLoop(); }
 		if (wavout != null && wavout.isRec()) wavout.stopRec();
-		allNoteOff();
-		if (channel != null) for (MidiChannel ch : channel) ch.allSoundOff();
-		for (MMLNoteEvent[] notes : playNoteList) Arrays.fill(notes, null);
-		for (int[] notes : playMidiNoteList) Arrays.fill(notes, 0);
+		silencePreview();
 		MabiIccoProperties.getInstance().pcMabinogiEditing.set(pc);
 		rebuildSoundProfile();
 		allLoaded = false;
@@ -361,6 +441,13 @@ public final class MabiDLS {
 			if (score != null) { loadRequiredInstruments(score); updateMidiControl(score); }
 		}
 		return true;
+	}
+
+	private void silencePreview() {
+		allNoteOff();
+		if (channel != null) for (MidiChannel ch : channel) ch.allSoundOff();
+		for (MMLNoteEvent[] notes : playNoteList) Arrays.fill(notes, null);
+		for (int[] notes : playMidiNoteList) Arrays.fill(notes, 0);
 	}
 
 	public Map<File, List<InstClass>> getInstsMap() {
@@ -395,8 +482,8 @@ public final class MabiDLS {
 			if (inst.isMissingPreview()) continue;
 			try {
 				Instrument instrument = inst.getInstrument();
-				if (!loadedList.contains(instrument)) {
-					synthesizer.loadInstrument(instrument);
+				if (!loadedList.contains(instrument) && !synthesizer.loadInstrument(instrument)) {
+					throw new IllegalStateException("Cannot load instrument: " + inst);
 				}
 				loadRecordedSlurs(inst);
 			} catch (OutOfMemoryError e) {
@@ -471,7 +558,7 @@ public final class MabiDLS {
 		return source.stream().filter(inst -> types.contains(inst.getType())).toArray(InstClass[]::new);
 	}
 
-	public InstClass getInstByProgram(int program) {
+	public synchronized InstClass getInstByProgram(int program) {
 		for (InstClass inst : insts) {
 			if (inst.getProgram() == program) {
 				return inst;
@@ -479,7 +566,7 @@ public final class MabiDLS {
 		}
 
 		// Do not alias another bank's same numbered instrument to a recorded preview.
-		if ((usingRecordedPack || isPcSoundAvailable()) && program >= 0) {
+		if ((usingRecordedPack || isPcSoundAvailable() || (selectedProfileLoaded && !instsMap.isEmpty())) && program >= 0) {
 			return missingPreviews.computeIfAbsent(program, InstClass::missingPreview);
 		}
 

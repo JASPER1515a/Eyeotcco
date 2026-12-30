@@ -19,6 +19,7 @@ public final class TrackPanelSpaceRegression {
     private static <T> T stub(Class<T> type) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
             Class<?> result = method.getReturnType();
+            if (result == VoiceStatus[].class) return new VoiceStatus[0];
             if (result == boolean.class) return false;
             if (result == long.class) return 0L;
             if (result == float.class) return 0f;
@@ -42,9 +43,28 @@ public final class TrackPanelSpaceRegression {
         KeyStroke stroke = KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0);
         Object command = shortcuts.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).get(stroke);
         require(ActionDispatcher.PLAY.equals(command), "Space must remain mapped to playback");
-        var action = shortcuts.getActionMap().get(command);
         KeyEvent event = new KeyEvent(shortcuts, KeyEvent.KEY_PRESSED, System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' ');
-        require(SwingUtilities.notifyAction(action, stroke, event, shortcuts, 0), "window playback shortcut must dispatch");
+        require(SwingUtilities.processKeyBindings(event), "Space event must dispatch through Swing");
+        SwingUtilities.processKeyBindings(new KeyEvent(shortcuts, KeyEvent.KEY_RELEASED, System.currentTimeMillis(), 0, KeyEvent.VK_SPACE, ' '));
+    }
+    private static int checkTools(Container parent) {
+        int editTools = 0;
+        for (Component c : parent.getComponents()) {
+            if (parent instanceof JToolBar && c instanceof AbstractButton b) {
+                require(!b.isFocusable(), "Space can trigger toolbar control " + b.getToolTipText());
+                if (b instanceof JToggleButton && ActionDispatcher.CHANGE_ACTION.equals(b.getActionCommand())) editTools++;
+            } else if (c instanceof Container nested) editTools += checkTools(nested);
+        }
+        return editTools;
+    }
+    private static void checkCutButtons(MMLSeqView view) {
+        try {
+            for (String name : new String[]{"scorebookCutUndo", "scorebookCutDone", "scorebookCutClose", "scorebookCutRemoveInvalid"}) {
+                var field = MMLSeqView.class.getDeclaredField(name);
+                field.setAccessible(true);
+                require(!((JButton)field.get(view)).isFocusable(), name + " must leave Space for playback");
+            }
+        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
     }
     private static void check() {
         AtomicInteger plays = new AtomicInteger(), cardActions = new AtomicInteger(), toggleActions = new AtomicInteger();
@@ -72,13 +92,28 @@ public final class TrackPanelSpaceRegression {
             space(frame); require(opens.get() == 0, "Space must not reopen quick dialog " + index);
         }
         require(plays.get() == 6, "all Space commands reached the real MainFrame playback listener");
+        var view = frame.getMMLSeqView();
+        view.beginScorebookCuts(java.util.List.of(), -1, cuts -> {}, () -> {});
+        require(checkTools(frame.getContentPane()) == 3, "expected three edit tools");
+        checkCutButtons(view);
+        for (Laf laf : new Laf[]{Laf.LIGHT, Laf.SYSTEM, Laf.DARK, Laf.GRAY}) {
+            require(laf.update() != null, "cannot load theme " + laf);
+            SwingUtilities.updateComponentTreeUI(frame);
+            frame.updateTopUiScale();
+            require(checkTools(frame.getContentPane()) == 3, "missing edit tools after theme " + laf);
+            checkCutButtons(view);
+            int before = plays.get();
+            space(frame);
+            require(plays.get() == before + 1, "Space must play once after changing theme " + laf);
+        }
+        view.stopScorebookCuts();
         frame.dispose();
     }
     public static void main(String[] args) throws Exception {
         Path home = Files.createTempDirectory("eyeotcco-space-"); System.setProperty("user.home", home.toString());
         int exit = 0;
         try {
-            Laf.LIGHT.update(); setMidi("sequencer", stub(Sequencer.class));
+            Laf.SYSTEM.update(); setMidi("sequencer", stub(Sequencer.class)); setMidi("synthesizer", stub(Synthesizer.class));
             MidiChannel[] channels = new MidiChannel[MMLScore.MAX_TRACK * 8]; Arrays.fill(channels, stub(MidiChannel.class));
             setMidi("channel", channels); setMidi("midiChannelProgram", new int[channels.length]); setMidi("allLoaded", true);
             // The monitor only attaches a callback; allocate its silent backing object without opening an audio device.
@@ -87,7 +122,7 @@ public final class TrackPanelSpaceRegression {
             setMidi("wavout", unsafeClass.getMethod("allocateInstance", Class.class).invoke(unsafeField.get(null), WavoutDataLine.class));
             MabiDLS.getInstance().getAllInst().add(new InstClass("Piano,N", 0, 0, null));
             SwingUtilities.invokeAndWait(TrackPanelSpaceRegression::check);
-            System.out.println("PASS real MainFrame Space playback dispatch; compact controls cannot retain focus or retrigger actions");
+            System.out.println("PASS Space playback with track controls, edit tools, scorebook cuts and theme changes");
         } catch (Throwable error) { error.printStackTrace(); exit = 1; }
         finally {
             SwingUtilities.invokeAndWait(() -> { for (Window window : Window.getWindows()) window.dispose(); });

@@ -2,7 +2,7 @@
 
 ## 한국어
 
-1.6.3에서 8분음표 스윙을 선택하면 16분음표가 섞인 박은 해당 파트에서만 원래 리듬을 유지합니다. 악보에 이미 있는 3연음도 바꾸려면 ‘3연음에도 스윙 적용’을 켜세요.
+1.6.4에서 음원팩을 바꾸려면 **설정 → 음원 파일(DLS) 변경 → 전체 교체…**를 선택하세요. ‘추가’를 사용하면 같은 악기는 새 파일의 음색으로 연주됩니다. ‘확인’을 누르면 재시작 없이 바로 적용되며, 파일을 불러올 수 없으면 기존 음원이 유지됩니다. 도구 모음에서 편집 도구를 선택한 뒤에도 스페이스바로 재생할 수 있습니다.
 
 소리소문 스튜디오와 스피릿 음원팩 6개 파일이 포함됩니다. 처음 실행할 때 ‘소리소문 + 스피릿 음원팩’ 또는 ‘기존 음원팩’을 선택하세요. 하단의 ‘PC판 마비노기 악보 편집’을 켜면 스피릿 음원으로 미리 들을 수 있습니다. 악보 이미지 가져오기는 Windows 전용입니다.
 
@@ -14,7 +14,7 @@
 
 ## English
 
-In 1.6.3, eighth-note swing preserves beats containing sixteenth notes in each affected part. To change triplets already in the score, turn on “Apply swing to existing triplets”.
+In 1.6.4, choose **Setup → Change the sound source file (DLS) → Replace all…** to switch soundpacks. With “Add”, new files take priority for matching instruments. Click “OK” to apply the changes without restarting. If a file fails to load, the current soundpack stays active. You can also press Space to play after selecting an editing tool on the toolbar.
 
 The app includes Sorisomun Studio and Spirit. At first launch, choose “Sorisomun + Spirit soundpacks” or “Existing soundpack”. Turn on “Edit PC Mabinogi scores” in the bottom panel to use Spirit. Sheet music image import is available only on Windows.
 
@@ -26,7 +26,7 @@ The editor checks for updates for your Mac at launch. After the signed download 
 
 ## 日本語
 
-1.6.3 では、8分音符のスウィングを選んでも、16分音符を含む拍はそのパートで元のリズムを保ちます。楽譜にある3連符も変えたい場合は「既存の3連符にもスウィングを適用」をオンにしてください。
+1.6.4 では、**設定 → 音源ファイル(DLS)を変更する → すべて置換…** で音源パックを切り替えられます。同じ楽器がある場合は「追加」したファイルが優先されます。「OK」を押すと再起動せずに反映され、読み込みに失敗した場合は元の音源が維持されます。ツールバーで編集ツールを選んだ後も、スペースキーで再生できます。
 
 Sorisomun Studio と Spirit の音源が含まれています。初回起動時に「ソリソムン + Spirit 音源パック」または「これまでの音源パック」を選びます。下部の「PC版マビノギの楽譜を編集」をオンにすると、Spirit で試聴できます。楽譜画像の取り込みは Windows 版のみ対応しています。
 

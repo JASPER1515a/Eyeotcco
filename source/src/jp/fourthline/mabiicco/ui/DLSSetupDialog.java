@@ -4,10 +4,14 @@
 
 package jp.fourthline.mabiicco.ui;
 
+import static jp.fourthline.mabiicco.AppLanguage.text;
+
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.FixFileChooser;
 import jp.fourthline.mabiicco.MabiIccoProperties;
 import jp.fourthline.mabiicco.midi.DLSLoader;
+import jp.fourthline.mabiicco.midi.MabiDLS;
+import jp.fourthline.mmlTools.MMLScore;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -17,6 +21,9 @@ import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.SwingWorker;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
@@ -35,7 +42,16 @@ public final class DLSSetupDialog extends JDialog {
 	private static final long serialVersionUID = -2667995940954447811L;
 
 	private final FileTableModel tableModel;
+	private final MMLScore score;
 	private final JButton removeButton = new JButton(AppResource.appText("remove"));
+	private final JButton replaceButton = new JButton(text("Replace all…", "전체 교체…", "すべて置換…"));
+	private final JButton addButton = new JButton(AppResource.appText("add"));
+	private final JButton defaultButton = new JButton(AppResource.appText("default"));
+	private final JButton okButton = new JButton(AppResource.appText("ok"));
+	private final JButton cancelButton = new JButton(AppResource.appText("cancel"));
+	private final JLabel status = new JLabel(" ");
+	private final JTable table;
+	private boolean applying;
 	private boolean changed = false;
 
 	private static class FileTableModel extends AbstractTableModel {
@@ -60,7 +76,8 @@ public final class DLSSetupDialog extends JDialog {
 
 		@Override
 		public Object getValueAt(int rowIndex, int columnIndex) {
-			return files.get(rowIndex).getAbsolutePath();
+			var file = files.get(rowIndex).getAbsoluteFile();
+			return file.getName() + "    (" + file.getParent() + ")";
 		}
 
 		@Override
@@ -80,14 +97,13 @@ public final class DLSSetupDialog extends JDialog {
 		}
 
 		private void addRow(List<File> fileList) {
+			int position = 0;
+			// New selections have priority over older files that supply the same preset.
 			for (var file : fileList) {
-				if (!this.files.contains(file)) {
-					if (this.files.size() < DLSLoader.DLS_LOAD_LIMIT) {
-						this.files.add(file);
-					} else {
-						break;
-					}
-				}
+				int current = files.indexOf(file);
+				if (current >= 0 && current < position) continue;
+				if (current >= 0) files.remove(current);
+				if (files.size() < DLSLoader.DLS_LOAD_LIMIT) files.add(position++, file);
 			}
 			fireTableDataChanged();
 		}
@@ -104,31 +120,48 @@ public final class DLSSetupDialog extends JDialog {
 	 * Create the dialog.
 	 */
 	public DLSSetupDialog(JFrame parent) {
+		this(parent, null);
+	}
+
+	public DLSSetupDialog(JFrame parent, MMLScore score) {
 		super(parent, AppResource.appText("menu.select_dls"), true);
+		this.score = score;
 
 		// Table
 		tableModel = new FileTableModel(MabiIccoProperties.getInstance().getDlsFile());
-		var table = new JTable(tableModel);
+		table = new JTable(tableModel);
+		if (table.getTableHeader().getDefaultRenderer() instanceof JLabel header) {
+			header.setHorizontalAlignment(JLabel.LEADING);
+		}
+		table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+		table.getColumnModel().getColumn(0).setPreferredWidth(1050);
 		table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 		table.getSelectionModel().addListSelectionListener(e -> {
 			if (!e.getValueIsAdjusting()) {
-				removeButton.setEnabled(table.getSelectedRow() != -1);
+				removeButton.setEnabled(!applying && table.getSelectedRow() != -1);
 			}
 		});
 
 		// Buttons
-		JButton addButton = new JButton(AppResource.appText("add"));
+		replaceButton.addActionListener(e -> {
+			var files = showAddDLSFileDialog();
+			if (files != null && !files.isEmpty() && withinLimit(files.size())) {
+				tableModel.reset(files);
+			}
+		});
 		addButton.addActionListener(e -> addDLSFile(showAddDLSFileDialog()));
 		removeButton.setEnabled(false);
 		removeButton.addActionListener(e -> removeRow(table.getSelectedRow()));
-		JButton defaultButton = new JButton(AppResource.appText("default"));
 		defaultButton.addActionListener(e -> setDefault());
+		replaceButton.setAlignmentX(Component.CENTER_ALIGNMENT);
 		addButton.setAlignmentX(Component.CENTER_ALIGNMENT);
 		removeButton.setAlignmentX(Component.CENTER_ALIGNMENT);
 		defaultButton.setAlignmentX(Component.CENTER_ALIGNMENT);
 
 		JPanel buttonPanel = new JPanel();
 		buttonPanel.setLayout(new BoxLayout(buttonPanel, BoxLayout.Y_AXIS));
+		buttonPanel.add(replaceButton);
+		buttonPanel.add(Box.createVerticalStrut(10));
 		buttonPanel.add(addButton);
 		buttonPanel.add(Box.createVerticalStrut(10));
 		buttonPanel.add(removeButton);
@@ -136,19 +169,26 @@ public final class DLSSetupDialog extends JDialog {
 		buttonPanel.add(defaultButton);
 
 		// Layout
-		var hint = "<html>" + AppResource.appText("start.selectDLS.hint").replace("\n", "<br>") + "</html>";
+		var hint = text("Sound files in priority order", "음원 파일 우선순위", "音源ファイルの優先順位");
 		JScrollPane scrollPane = new JScrollPane(table);
 		JPanel centerPanel = UIUtils.createTitledPanel(hint, new BorderLayout(5, 5), 10);
+		String info = text("Replace all to switch packs. Add puts new files first. The first matching instrument plays.",
+				"음원팩을 바꾸려면 ‘전체 교체’를 누르세요. ‘추가’한 파일은 맨 위에 놓이며 같은 악기는 위쪽 파일을 사용합니다.",
+				"音源を切り替えるには「すべて置換」を選択します。追加したファイルが先頭になり、同じ楽器は上のファイルが優先されます。");
+		if (MabiIccoProperties.getInstance().pcMabinogiEditing.get()) {
+			info += "<br>" + text("Applying DLS files turns off PC editing.",
+					"적용하면 PC판 마비노기 악보 편집이 해제됩니다.", "適用するとPC版の楽譜編集がオフになります。");
+		}
+		centerPanel.add(new JLabel("<html><body style='width:410px'>" + info + "</body></html>"), BorderLayout.NORTH);
 		centerPanel.add(scrollPane, BorderLayout.CENTER);
 		centerPanel.add(buttonPanel, BorderLayout.EAST);
 
 		// OK/Cancel
-		JButton okButton = new JButton(AppResource.appText("ok"));
-		JButton cancelButton = new JButton(AppResource.appText("cancel"));
-		okButton.addActionListener(e -> onOK());
+		okButton.addActionListener(e -> confirmSelection());
 		cancelButton.addActionListener(e -> onCancel());
 
 		JPanel bottomPanel = new JPanel();
+		bottomPanel.add(status);
 		bottomPanel.add(okButton);
 		bottomPanel.add(cancelButton);
 
@@ -158,14 +198,21 @@ public final class DLSSetupDialog extends JDialog {
 		((JPanel) getContentPane()).setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
 
 		pack();
-		setSize(new Dimension(600, 300));
+		setSize(new Dimension(690, 355));
 		setLocationRelativeTo(parent);
 	}
 
 	void addDLSFile(List<File> files) {
-		if (files != null) {
+		if (files != null && withinLimit(java.util.stream.Stream.concat(
+				tableModel.files.stream(), files.stream()).distinct().count())) {
 			tableModel.addRow(files);
 		}
+	}
+
+	private boolean withinLimit(long count) {
+		if (count <= DLSLoader.DLS_LOAD_LIMIT) return true;
+		status.setText(text("Too many files", "파일 수 초과", "ファイル数超過") + " (" + DLSLoader.DLS_LOAD_LIMIT + ")");
+		return false;
 	}
 
 	private List<File> showAddDLSFileDialog() {
@@ -194,15 +241,54 @@ public final class DLSSetupDialog extends JDialog {
 		tableModel.reset(MabiIccoProperties.getInstance().getDlsDefaultFile());
 	}
 
+	private void busy(boolean value) {
+		applying = value;
+		for (var control : List.of(replaceButton, addButton, defaultButton, okButton, cancelButton, table)) {
+			control.setEnabled(!value);
+		}
+		removeButton.setEnabled(!value && table.getSelectedRow() >= 0);
+		setDefaultCloseOperation(value ? DO_NOTHING_ON_CLOSE : DISPOSE_ON_CLOSE);
+		status.setText(value ? text("Loading sound files…", "음원 불러오는 중…", "音源を読み込み中…") : " ");
+	}
+
+	void confirmSelection() {
+		if (applying) return;
+		var files = List.copyOf(tableModel.files);
+		if (files.isEmpty()) {
+			status.setText(text("Choose a DLS file.", "DLS 파일을 선택하세요.", "DLSファイルを選択してください。"));
+			return;
+		}
+		busy(true);
+		new SwingWorker<Void, Void>() {
+			@Override protected Void doInBackground() throws Exception {
+				MabiDLS.getInstance().replaceDlsFiles(files, score);
+				return null;
+			}
+
+			@Override protected void done() {
+				try {
+					get();
+					onOK();
+				} catch (Exception ex) {
+					busy(false);
+					Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+					JOptionPane.showMessageDialog(DLSSetupDialog.this, text(
+							"Could not apply the sound files. The previous selection was kept.",
+							"음원 파일을 적용하지 못해 기존 음원을 유지합니다.",
+							"音源を適用できなかったため、元の音源を維持します。") + "\n" + cause.getMessage(),
+							getTitle(), JOptionPane.WARNING_MESSAGE);
+				}
+			}
+		}.execute();
+	}
+
 	void onOK() {
 		var loader = new DLSLoader(tableModel.files);
 		var properties = MabiIccoProperties.getInstance();
 		var selected = loader.getFileList();
 		// Keep entries on disconnected drives unless the user removed their rows.
-		properties.setDlsFile(selected.size() == tableModel.files.size() ? selected : tableModel.files);
-		if (!selected.isEmpty() && properties.soundEnv.get().useDLS()) {
-			properties.useDefaultSoundBank.set(false);
-		}
+		properties.selectDlsFiles(selected.size() == tableModel.files.size() ? selected : tableModel.files);
+		if (properties.pcMabinogiEditing.get()) properties.pcMabinogiEditing.set(false);
 		changed = true;
 
 		dispose();

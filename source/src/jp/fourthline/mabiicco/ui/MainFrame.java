@@ -91,6 +91,8 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	private final JLabel brand = new JLabel();
 	private final JTextField statusField;
 	private final JMenu noteHeightMenu;
+	private JMenu soundEnvironmentMenu;
+	private JCheckBoxMenuItem defaultSoundMenu;
 	private final MMLSeqView mmlSeqView;
 	private final JComboBox<NoteAlign> noteTypeSelect = new JComboBox<>(NoteAlign.values());
 	private final JComboBox<PaintMode> paintModeSelect = new JComboBox<>(PaintMode.values());
@@ -515,7 +517,8 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		settingMenu.add(new JSeparator());
 		// DLSに関わる設定
 		//		createGroupMenu(settingMenu, "menu.overlap_mode", appProperties.overlapMode);  // 2023/04/19 のアップデートにより、重複音が問題なくできるようになったので固定値へ変更
-		UIUtils.createGroupMenu(settingMenu, "menu.sound_env", appProperties.soundEnv);
+		soundEnvironmentMenu = UIUtils.groupMenu("menu.sound_env", appProperties.soundEnv);
+		settingMenu.add(soundEnvironmentMenu);
 		createCheckMenu(settingMenu, "menu.useDefaultSoundbank", appProperties.useDefaultSoundBank, ActionDispatcher.SHOW_RESTART_DIALOG, true);
 		createMenuItem(settingMenu, "menu.select_dls", ActionDispatcher.SELECT_DLS, true);
 
@@ -529,9 +532,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		helpMenu.add(changes);
 		createMenuItem(helpMenu, "menu.shortcutInfo", ActionDispatcher.SHORTCUT_INFO);
 		createMenuItem(helpMenu, "menu.mmlErrList", ActionDispatcher.MML_ERR_LIST);
-		if (!appProperties.useDefaultSoundBank.get()) {
-			createMenuItem(helpMenu, "menu.instList", ActionDispatcher.INST_LIST);
-		}
+		createMenuItem(helpMenu, "menu.instList", ActionDispatcher.INST_LIST);
 		createMenuItem(helpMenu, "menu.polyphonyMonitor", ActionDispatcher.POLYPHONY_MONITOR);
 		createMenuItem(helpMenu, "menu.licenses", ActionDispatcher.SHOW_LICENSES);
 
@@ -592,6 +593,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 
 	private void createCheckMenu(JMenu settingMenu, String itemName, MabiIccoProperties.Property<Boolean> property, String actionCommand, boolean noplayFunction, KeyStroke keyStroke) {
 		JCheckBoxMenuItem menuItem = new JCheckBoxMenuItem(appText(itemName));
+		if (property == appProperties.useDefaultSoundBank) defaultSoundMenu = menuItem;
 		String detail = itemName+".detail";
 		String toolTipText = appText(detail); 
 		if (toolTipText != detail) {
@@ -707,6 +709,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		String[] editIcons = {"select", "split", "glue"};
 		for (int i = 0; i < editToolButton.size(); i++) {
 			var button = editToolButton.get(i);
+			button.setFocusable(false);
 			button.setIcon(new EyeotccoIcon(editIcons[i]));
 			button.getAccessibleContext().setAccessibleName(EditTool.values()[i].getButtonName());
 			button.setText("");
@@ -766,11 +769,24 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	public void updateTopUiScale() {
 		TopUiScale scale = appProperties.topUiScale.get();
 		scale.apply(getJMenuBar(), northPanel);
+		// Switching from FlatLaf to the system theme can make toolbar buttons
+		// focusable again. Their own Space binding would then take priority over Play.
+		keepSpaceForPlayback(contentPane);
 		brand.setIcon(EyeotccoBrand.toolbarIcon(scale.px(36)));
 		brand.setIconTextGap(scale.px(8));
 		brand.setText("<html><b style='font-size:" + scale.px(15) + "px'>" + EyeotccoBrand.NAME
 				+ "</b><br><span style='font-size:" + scale.px(10) + "px'>" + text("", EyeotccoBrand.KOREAN_NAME + " · ", "")
 				+ EyeotccoBrand.VERSION + "</span></html>");
+	}
+
+	private static void keepSpaceForPlayback(Container parent) {
+		for (Component child : parent.getComponents()) {
+			if (parent instanceof JToolBar && child instanceof javax.swing.AbstractButton button) {
+				button.setFocusable(false);
+			} else if (child instanceof Container nested) {
+				keepSpaceForPlayback(nested);
+			}
+		}
 	}
 
 	private static JLabel toolLabel(String text) {
@@ -1141,6 +1157,15 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 					KeyStroke.getKeyStroke(keyCode, 0),
 					() -> changeEditTool(List.of(EditTool.values()).indexOf(tool)),
 					AppResource.appText("edit_tool") + ": " + tool.getButtonName());
+		}
+	}
+
+	public void refreshSoundSettings() {
+		defaultSoundMenu.setSelected(appProperties.useDefaultSoundBank.get());
+		for (var item : soundEnvironmentMenu.getMenuComponents()) {
+			if (item instanceof JMenuItem radio && item instanceof java.util.function.Supplier<?> value) {
+				radio.setSelected(value.get() == appProperties.soundEnv.get());
+			}
 		}
 	}
 

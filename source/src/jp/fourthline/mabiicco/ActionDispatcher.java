@@ -962,9 +962,12 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	}
 
 	private void selectDLSFileAction() {
-		DLSSetupDialog dialog = new DLSSetupDialog(mainFrame);
+		DLSSetupDialog dialog = new DLSSetupDialog(mainFrame, mmlSeqView.getMMLScore());
 		if (dialog.showDialog()) {
-			showAppRestartDialog();
+			jp.fourthline.mmlTools.parser.MidiFile.enableInstPatch();
+			mainFrame.refreshSoundSettings();
+			jp.fourthline.mabiicco.ui.MMLTrackView.refreshSoundProfiles();
+			mmlSeqView.refreshCurrentInstrumentView();
 		}
 	}
 

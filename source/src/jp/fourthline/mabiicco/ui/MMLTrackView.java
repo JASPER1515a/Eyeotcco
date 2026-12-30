@@ -294,8 +294,12 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 			pcEditing.setSelected(MabiIccoProperties.getInstance().pcMabinogiEditing.get());
 			return;
 		}
-		instanceList.values().forEach(MMLTrackView::refreshEditorInstruments);
+		refreshSoundProfiles();
 		if (mmlManager instanceof MMLSeqView seq) seq.refreshCurrentInstrumentView();
+	}
+
+	public static void refreshSoundProfiles() {
+		instanceList.values().forEach(MMLTrackView::refreshEditorInstruments);
 	}
 
 	/** Rebuild menus without assigning instruments or changing any existing score data. */

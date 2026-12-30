@@ -50,11 +50,11 @@ public final class DLSSetupDialogTest {
 
 		// add "c.dls"
 		dialog.addDLSFile(List.of(new File("c.dls")));
-		assertEquals("[a.dls, b.dls, c.dls]", dialog.getFileList().toString());
+		assertEquals("[c.dls, a.dls, b.dls]", dialog.getFileList().toString());
 		assertEquals("[a.dls, b.dls]", prop.getDlsFile().toString());
 
 		dialog.onOK();
-		assertEquals("[a.dls, b.dls, c.dls]", prop.getDlsFile().toString());
+		assertEquals("[c.dls, a.dls, b.dls]", prop.getDlsFile().toString());
 	}
 
 	@Test

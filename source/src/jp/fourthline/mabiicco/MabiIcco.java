@@ -163,8 +163,8 @@ public final class MabiIcco {
 				var ret = JOptionPane.showOptionDialog(null, appText("start.message"), appText("start.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, args, args[0]);
 				if (ret == 0) {
 					if (new DLSSetupDialog(null).showDialog()) {
-						// DLSが選択されたらロードしなおす
-						st = doLoadDLS.getAsBoolean();
+						// The dialog has already validated and installed the selection.
+						st = dls.hasSelectedMainInstrument();
 					}
 				} else if (ret == 1) {
 					// 内蔵音源モードに切り替える

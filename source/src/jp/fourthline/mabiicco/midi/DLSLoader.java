@@ -11,14 +11,13 @@ import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.DoubleConsumer;
-import java.util.stream.Collectors;
 
 
 public final class DLSLoader implements Comparator<File> {
@@ -43,8 +42,8 @@ public final class DLSLoader implements Comparator<File> {
 			}
 		}
 
-		Collections.sort(fileList, this);
-		this.fileList = Collections.unmodifiableList(fileList);
+		// The first bank providing each program wins. Keep the dialog's priority order.
+		this.fileList = List.copyOf(fileList);
 	}
 
 	public List<File> getFileList() {
@@ -67,7 +66,7 @@ public final class DLSLoader implements Comparator<File> {
 	}
 
 	private File fixFile(File file) {
-		if (!file.exists()) {
+		if (!file.isAbsolute() && !file.exists()) {
 			// 各Rootディレクトリを探索します.
 			for (Path path : FileSystems.getDefault().getRootDirectories()) {
 				File aFile = new File(path.toString() + file.getPath());
@@ -80,33 +79,31 @@ public final class DLSLoader implements Comparator<File> {
 		return file;
 	}
 
-	private List<List<InstClass>> fileLoad(DoubleConsumer progress) {
+	private List<List<InstClass>> fileLoad(DoubleConsumer progress) throws IOException {
 		List<PInputStream> ccList = new ArrayList<>();
-		fileList.forEach(f -> ccList.add(startLoad(f))); // 数は一致させる必要があるので、ccListにはnullが入っている場合もある。
-		var cfArray = ccList.stream().filter(t -> t != null).map(t -> t.cf).toArray(CompletableFuture[]::new);
-		var allOfFuture = CompletableFuture.allOf( cfArray );
-		int total = PInputStream.sumTotal(ccList);
-
-		// 完了待ちと進捗更新
-		while (!allOfFuture.isDone()) {
-			updateProgress(PInputStream.sumCurrent(ccList), total, progress);
-			try {
-				TimeUnit.MILLISECONDS.sleep(100);
-			} catch (InterruptedException e) {}
-		}
-		updateProgress(PInputStream.sumCurrent(ccList), total, progress);
-		return ccList.stream().filter(t -> t != null).map(t -> t.cf.join()).collect(Collectors.toList());
-	}
-
-	private PInputStream startLoad(File f) {
 		try {
-			var stream = new PInputStream(f);
-			if (noParallel) stream.cf.join();
-			return stream;
-		} catch (IOException e) {
-			e.printStackTrace();
+			for (File file : fileList) {
+				// Never drop a failed future: each result must match its original file.
+				PInputStream stream = new PInputStream(file);
+				ccList.add(stream);
+				if (noParallel) stream.cf.join();
+			}
+			var futures = ccList.stream().map(t -> t.cf).toArray(CompletableFuture[]::new);
+			var all = CompletableFuture.allOf(futures);
+			int total = PInputStream.sumTotal(ccList);
+			while (!all.isDone()) {
+				updateProgress(PInputStream.sumCurrent(ccList), total, progress);
+				TimeUnit.MILLISECONDS.sleep(100);
+			}
+			updateProgress(PInputStream.sumCurrent(ccList), total, progress);
+			return ccList.stream().map(t -> t.cf.join()).toList();
+		} catch (CompletionException e) {
+			if (e.getCause() instanceof IOException failure) throw failure;
+			throw new IOException("DLS load failed", e.getCause());
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IOException("DLS load interrupted", e);
 		}
-		return null;
 	}
 
 	private void updateProgress(int current, int total, DoubleConsumer progress) {
@@ -119,26 +116,21 @@ public final class DLSLoader implements Comparator<File> {
 	}
 
 	public List<File> load(DoubleConsumer progress, List<InstClass> insts, Map<File, List<InstClass>> instsMap) throws IOException {
+		if (fileList.isEmpty()) throw new IOException("No available DLS files");
 		var ccList = fileLoad(progress);
 
-		// 集計
+		// All files were opened and parsed successfully before replacing live data.
 		insts.clear();
 		instsMap.clear();
-		int size = fileList.size();
-		for (int i = 0; i < size; i++) {
-			var loadList = ccList.get(i);
-			if (loadList != null) {
-				List<InstClass> addList = new ArrayList<>();
-				for (InstClass inst : loadList) {
-					if (!insts.contains(inst)) {
-						insts.add(inst);
-						addList.add(inst);
-					}
+		for (int i = 0; i < fileList.size(); i++) {
+			List<InstClass> addList = new ArrayList<>();
+			for (InstClass inst : ccList.get(i)) {
+				if (!insts.contains(inst)) {
+					insts.add(inst);
+					addList.add(inst);
 				}
-				instsMap.put(fileList.get(i), addList);
-			} else {
-				throw new IOException("load failed: " + fileList.get(i).getName());
 			}
+			instsMap.put(fileList.get(i), addList);
 		}
 
 		return fileList;
@@ -146,33 +138,29 @@ public final class DLSLoader implements Comparator<File> {
 
 	private static class PInputStream extends BufferedInputStream {
 		private final int total;
-		private int current = 0;
-		private final File f;
-		private CompletableFuture<List<InstClass>> cf;
+		private volatile int current = 0;
+		private final CompletableFuture<List<InstClass>> cf;
 
 		private static int sumTotal(List<PInputStream> list) {
-			return list.stream().filter(t -> t != null).mapToInt(t -> t.total).sum();
+			return list.stream().mapToInt(t -> t.total).sum();
 		}
 		private static int sumCurrent(List<PInputStream> list) {
-			return list.stream().filter(t -> t != null).mapToInt(t -> t.current).sum();
+			return list.stream().mapToInt(t -> t.current).sum();
 		}
 
 		public PInputStream(File file) throws IOException {
 			super(new FileInputStream(file), 65536);
-			this.total = (available() >> 10);
-			this.f = file;
+			this.total = (int)(file.length() >> 10);
 			this.cf = CompletableFuture.supplyAsync(() -> {
-				try {
-					var r = InstClass.loadDLS(this, f.getName());
-					close();
+				try (var input = this) {
+					var r = InstClass.loadDLS(input, file.getName());
 					current = total;
 					return r;
 				} catch (IOException e) {
-					e.printStackTrace();
+					throw new CompletionException(e);
 				}
-				return null;
 			});
-			System.out.println("[ " + f.getName() + " ]");
+			System.out.println("[ " + file.getName() + " ]");
 		}
 
 		@Override

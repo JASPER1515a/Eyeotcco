@@ -4,10 +4,15 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Properties;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.io.IOException;
 
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.MabiIccoProperties;
 import jp.fourthline.mabiicco.midi.DLSLoader;
+import jp.fourthline.mabiicco.midi.InstClass;
+import jp.fourthline.mabiicco.midi.SoundEnv;
 import jp.fourthline.mabiicco.ui.DLSSetupDialog;
 
 /** Reopen real stored settings as the 1.4.1 / 1.5.2 user sees them after upgrading. */
@@ -32,6 +37,34 @@ public class SoundpackSelectionRegression {
         }
     }
 
+    private static void expectLoadFailure(DLSLoader loader, File key) throws Exception {
+        var instruments = new ArrayList<InstClass>();
+        instruments.add(null);
+        var byFile = new LinkedHashMap<File, List<InstClass>>();
+        byFile.put(key, instruments);
+        try {
+            loader.load(null, instruments, byFile);
+            throw new AssertionError("Invalid soundpack accepted");
+        } catch (IOException expected) {
+            if (instruments.size() != 1 || instruments.get(0) != null || byFile.size() != 1
+                    || byFile.get(key) != instruments) throw new AssertionError("Failure changed the active soundpack");
+        }
+    }
+
+    private static void checkLoader(Path home) throws Exception {
+        File preferred = Files.createFile(home.resolve("Z-new.dls")).toFile();
+        File prior = Files.createFile(home.resolve("A-prior.dls")).toFile();
+        File spirit = Files.createFile(home.resolve("MSXspirit01.dls")).toFile();
+        var loader = new DLSLoader(List.of(preferred, prior, spirit, preferred));
+        if (!loader.getFileList().equals(List.of(preferred, prior, spirit))) {
+            throw new AssertionError("Explicit DLS priority changed: " + loader.getFileList());
+        }
+        Files.delete(preferred.toPath());
+        expectLoadFailure(loader, preferred);
+        expectLoadFailure(new DLSLoader(List.of(preferred)), prior);
+        expectLoadFailure(new DLSLoader(List.of(spirit)), prior);
+    }
+
     public static void main(String[] args) throws Exception {
         Path home = Files.createTempDirectory("eyeotcco-pack-");
         File external = home.resolve("shared, pack/Eopneunbyeol.dls").toFile();
@@ -53,6 +86,23 @@ public class SoundpackSelectionRegression {
             Files.createDirectories(external.toPath().getParent());
             Files.createFile(external.toPath());
             expect(false, external);
+            checkLoader(home);
+            File withComma = home.resolve("my, pack/100%2C, 2.dls").toFile();
+            reopen().setDlsFile(List.of(withComma, external, custom));
+            expect(false, withComma, external, custom);
+            File sori = Files.createFile(home.resolve("Sorisomun_Complete.dls")).toFile();
+            System.setProperty("eyeotcco.sorisomunSoundbank", sori.toString());
+            save(home, internal, "true", "function.sound_env", "OTHER", "ui.pc_mabinogi_editing", "true");
+            if (!reopen().getDlsDefaultFile().equals(List.of(sori))) {
+                throw new AssertionError("Reset should use packaged Sorisomun");
+            }
+            reopen().selectDlsFiles(List.of(sori, withComma, custom));
+            expect(false, sori, withComma, custom);
+            var changed = reopen();
+            if (changed.soundEnv.get() != SoundEnv.MABINOGI || !changed.pcMabinogiEditing.get()) {
+                throw new AssertionError("Explicit DLS selection must set DLS mode without changing PC mode");
+            }
+            save(home);
             save(home, files, "@bundled-soundbank");
             expect(false, external);
             save(home, files, legacy.toString());

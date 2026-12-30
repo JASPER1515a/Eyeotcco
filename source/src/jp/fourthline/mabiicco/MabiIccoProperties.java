@@ -49,6 +49,7 @@ public final class MabiIccoProperties {
 	/** DLSファイル */
 	private static final String BUNDLED_DLS = "@bundled-soundbank";
 	private static final String SORISOMUN_DLS = "@sorisomun-soundbank";
+	private static final String ESCAPED_DLS = "@dls-paths:";
 	private final String installedDlsPath = System.getProperty("eyeotcco.soundpack");
 	private final String bundledDlsPath = System.getProperty("eyeotcco.bundledSoundbank");
 	private final String sorisomunDlsPath = System.getProperty("eyeotcco.sorisomunSoundbank");
@@ -233,6 +234,12 @@ public final class MabiIccoProperties {
 	}
 
 	public List<File> getDlsDefaultFile() {
+		// An explicit reset should restore the mobile pack distributed with the editor.
+		// Do not change the legacy automatic selection of existing installations.
+		if (sorisomunDlsPath != null) {
+			File bundled = new File(sorisomunDlsPath);
+			if (bundled.isFile()) return List.of(bundled);
+		}
 		if (installedDlsPath != null && soundEnv.get() == SoundEnv.MABINOGI) return automaticDlsFiles(null);
 		return convertDLSList(dls_file.getDefault());
 	}
@@ -243,7 +250,8 @@ public final class MabiIccoProperties {
 		if (!System.getProperty("os.name", "").startsWith("Windows")) return List.of();
 		String paths = saved != null && saved.regionMatches(true, 0, "Nexon\\", 0, 6)
 				? saved : AppResource.appText("default.dls_file");
-		return new DLSLoader(convertDLSList(paths)).getFileList();
+		var loader = new DLSLoader(convertDLSList(paths));
+		return loader.getFileList().stream().sorted(loader).toList();
 	}
 
 	private boolean isAutomaticDls(String saved) {
@@ -279,9 +287,12 @@ public final class MabiIccoProperties {
 		// A legacy editor or standalone installer can store the full pack path, including commas.
 		if (isSorisomunPath(str)) str = SORISOMUN_DLS;
 		else if (isPackPath(str)) str = BUNDLED_DLS;
+		boolean escaped = str.startsWith(ESCAPED_DLS);
+		if (escaped) str = str.substring(ESCAPED_DLS.length());
 		String[] filenames = str.split(",", DLSLoader.DLS_LOAD_LIMIT);
 		ArrayList<File> fileArray = new ArrayList<>();
 		for (String filename : filenames) {
+			if (escaped) filename = filename.replace("%2C", ",").replace("%25", "%");
 			if (SORISOMUN_DLS.equals(filename) || isSorisomunPath(filename)) {
 				// Keep an unavailable explicit selection; never silently substitute a different pack.
 				if (sorisomunDlsPath != null) fileArray.add(new File(sorisomunDlsPath));
@@ -322,18 +333,33 @@ public final class MabiIccoProperties {
 	}
 
 	public void setDlsFile(List<File> fileArray) {
-		if (fileArray != null) {
-			StringBuilder sb = new StringBuilder();
-			if (fileArray.size() > 0) {
-				for (File file : fileArray) {
-					// The app can be renamed, relocated, or installed in a path containing commas.
-					sb.append(isSorisomunPath(file.getPath()) ? SORISOMUN_DLS
-							: isPackPath(file.getPath()) ? BUNDLED_DLS : file.getPath()).append(',');
-				}
-				sb.deleteCharAt(sb.length()-1);
-			}
-			dls_file.set(sb.toString());
+		if (fileArray != null) dls_file.set(serializeDls(fileArray));
+	}
+
+	/** Commit the validated selection and the matching playback mode in a single save. */
+	public void selectDlsFiles(List<File> files) {
+		String paths = serializeDls(files);
+		synchronized (properties) {
+			properties.setProperty(dls_file.name, paths);
+			properties.setProperty(soundEnv.name, SoundEnv.MABINOGI.name());
+			useDefaultSoundBank.set(false);
 		}
+	}
+
+	private String serializeDls(List<File> files) {
+		var paths = new ArrayList<String>();
+		boolean escaped = false;
+		for (File file : files) {
+			// Keep bundled paths relocatable and leave ordinary legacy lists readable.
+			String path = file.getPath();
+			if (isSorisomunPath(path)) path = SORISOMUN_DLS;
+			else if (isPackPath(path)) path = BUNDLED_DLS;
+			paths.add(path);
+			escaped |= path.contains(",") || path.startsWith(ESCAPED_DLS);
+		}
+		if (!escaped) return String.join(",", paths);
+		paths.replaceAll(path -> path.replace("%", "%25").replace(",", "%2C"));
+		return ESCAPED_DLS + String.join(",", paths);
 	}
 
 	public Rectangle getWindowRect() {

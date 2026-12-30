@@ -1000,6 +1000,8 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		scorebookCutDone = new JButton(text("Split", "분할하기", "分割する"));
 		scorebookCutClose = new JButton(text("Close", "닫기", "閉じる"));
 		scorebookCutRemoveInvalid = new JButton(text("Clear out-of-range cuts", "범위 밖 선 지우기", "範囲外の分割線を削除"));
+		for (JButton button : List.of(scorebookCutUndo, scorebookCutDone, scorebookCutClose, scorebookCutRemoveInvalid))
+			button.setFocusable(false);
 		scorebookCutRemoveInvalid.setVisible(false);
 		buttons.add(scorebookCutRemoveInvalid); buttons.add(scorebookCutUndo); buttons.add(scorebookCutDone); buttons.add(scorebookCutClose);
 		scorebookCutToolbar.add(buttons, BorderLayout.EAST);

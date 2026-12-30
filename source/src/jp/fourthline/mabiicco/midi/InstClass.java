@@ -42,14 +42,20 @@ public final class InstClass {
 	private final Options options;
 	private final boolean missingPreview;
 
-	private static ResourceBundle instResource = null;
-	static {
+	private static ResourceBundle instrumentNames(SoundEnv env) {
 		try {
-			String instName = MabiIccoProperties.getInstance().soundEnv.get().getInstrumentName();
+			String instName = env.getInstrumentName();
 			if (instName != null) {
-				instResource = ResourceBundle.getBundle(instName, new ResourceLoader());
+				return ResourceBundle.getBundle(instName, new ResourceLoader());
 			}
-		} catch (Exception e) {}
+		} catch (MissingResourceException e) {}
+		return null;
+	}
+	private static final ResourceBundle dlsNames = instrumentNames(SoundEnv.MABINOGI);
+	private static ResourceBundle instResource = instrumentNames(MabiIccoProperties.getInstance().soundEnv.get());
+
+	static void useDlsNames() {
+		instResource = dlsNames;
 	}
 
 	public static boolean debug = false;
@@ -476,23 +482,22 @@ public final class InstClass {
 
 	static List<InstClass> defaultSoundBank(boolean nameConvert) throws MidiUnavailableException {
 		Soundbank sb = MidiSystem.getSynthesizer().getDefaultSoundbank();
-		return loadSoundBank(sb, nameConvert);
+		return loadSoundBank(sb, nameConvert, instResource);
 	}
 
 	static List<InstClass> loadDLS(InputStream stream, String name) throws IOException {
 		try {
 			Soundbank sb = MidiSystem.getSoundbank(stream);
-			return loadSoundBank(sb, true);
+			return loadSoundBank(sb, true, dlsNames);
 		} catch (Exception e) {
-			e.printStackTrace();
-			throw new IOException("loadDLS: " + name);
+			throw new IOException("DLS: " + name, e);
 		}
 	}
 
 	/** File-backed samples keep the large original Spirit set out of the Java heap. */
 	static List<InstClass> loadDLS(File file) throws IOException {
 		try {
-			return loadSoundBank(MidiSystem.getSoundbank(file), true);
+			return loadSoundBank(MidiSystem.getSoundbank(file), true, dlsNames);
 		} catch (Exception e) {
 			throw new IOException("loadDLS: " + file.getName(), e);
 		}
@@ -551,7 +556,7 @@ public final class InstClass {
 		return inst;
 	}
 
-	private static List<InstClass> loadSoundBank(Soundbank sb, boolean nameConvert) {
+	private static List<InstClass> loadSoundBank(Soundbank sb, boolean nameConvert, ResourceBundle names) {
 		List<InstClass> instArray = new ArrayList<>();
 		// Inspect the complete raw pack before instFix changes any preset banks.
 		boolean mobileBank = isMobileSoundBank(sb);
@@ -560,7 +565,7 @@ public final class InstClass {
 			if (debug) System.out.print(inst.toString() + "\t");
 			inst = InstClass.instFix(inst, mobileBank);
 			String originalName = inst.getName();
-			String name = nameConvert ? instName(inst, instResource) : originalName.trim();
+			String name = nameConvert ? instName(inst, names) : originalName.trim();
 			int bank = inst.getPatch().getBank() & 0x7f;
 			int program = inst.getPatch().getProgram();
 			if (name == null && nameConvert && mobileBank) name = additionalMobileName(program, originalName);

@@ -143,7 +143,7 @@ def compile_editor(args, stage, work):
     }
     for name in ("MobileExportCompressionRegression", "CompactTrackPanelRegression", "TrackPanelContainerRegression",
                  "TrackPanelSpaceRegression", "MobilePartCountRegression", "MobileExportLimitRegression", "GrayNoteToneRegression",
-                 "PcEditingPanelRegression", "SoundpackFirstRunRegression", "PcSoundProfileRegression",
+                 "PcEditingPanelRegression", "SoundpackFirstRunRegression", "PcSoundProfileRegression", "LiveSoundpackRegression",
                  "DarkThemeRegression", "DarkDialogColorRegression", "DarkPianoColorRegression", "StartupUpdateRegression"):
         source_file = ROOT / "tests" / (name + ".java")
         package = re.search(r"^package\s+([\w.]+);", source_file.read_text("utf-8-sig"), re.M)
