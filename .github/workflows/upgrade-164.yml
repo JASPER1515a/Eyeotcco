@@ -1,0 +1,152 @@
+name: Verify public Eyeotcco Windows upgrades from 1.6.3 to 1.6.4
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upgrade-164.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  TARGET_JAR_SHA: 'ecb22fd497fba137c9470f82e3fb22462c0617636448a59a02b8fc967dd35107'
+jobs:
+  windows:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    name: Windows x64 public check, preparation and MSI upgrade
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      FROM: '1.6.3'
+      TARGET: '1.6.4'
+      OLD_SHA: '963729b8c10b2278655b11427605cffe6017f86281ded64cf1bf4f78b2486dc0'
+      TARGET_PRODUCT: '{556BB628-CD24-5193-A610-FFB535C716D6}'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Exercise the installed 1.6.3 helper and install its verified download
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $work = Join-Path $env:RUNNER_TEMP 'upgrade-164'
+          New-Item -ItemType Directory -Path $work | Out-Null
+          Set-Location $work
+          $base = 'https://github.com/JASPER1515a/Eyeotcco/releases'
+          $feed = Join-Path $env:GITHUB_WORKSPACE "packaging/feeds/$env:TARGET/latest.txt"
+          $expected = @(Get-Content -LiteralPath $feed)
+          if ($expected.Count -ne 5 -or $expected[0] -cne 'Eyeotcco/x64/stable/1' -or
+              $expected[1] -cne $env:TARGET -or $expected[3] -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid expected feed' }
+          Invoke-WebRequest "$base/download/v$env:FROM/Eyeotcco-$env:FROM-x64.msi" -OutFile 'source.msi' -MaximumRetryCount 3 -RetryIntervalSec 3
+          function FileDigest($path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+          function FileVersion3($path) {
+            $version = (Get-Item -LiteralPath $path).VersionInfo
+            "$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart)"
+          }
+          function MsiProperties($path) {
+            $installer = New-Object -ComObject WindowsInstaller.Installer
+            $db = $installer.OpenDatabase((Resolve-Path -LiteralPath $path).Path, 0)
+            $view = $db.OpenView('SELECT `Property`, `Value` FROM `Property`')
+            $view.Execute()
+            $rows = @{}
+            while ($record = $view.Fetch()) {
+              $name = $record.StringData(1)
+              if ($name -in 'ProductCode', 'ProductVersion', 'UpgradeCode', 'Manufacturer') { $rows[$name] = $record.StringData(2) }
+              [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($record)
+            }
+            $view.Close()
+            foreach ($item in $view, $db, $installer) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($item) }
+            return $rows
+          }
+          Add-Type @'
+          using System.Runtime.InteropServices;
+          public static class ProductState {
+              [DllImport("msi.dll", CharSet=CharSet.Unicode)] public static extern int MsiQueryProductState(string product);
+          }
+          '@
+          $upgrade = '{38CF098F-1B91-48FD-B01D-3CD7303DF87F}'
+          if ((FileDigest 'source.msi') -cne $env:OLD_SHA) { throw 'Unexpected original MSI digest' }
+          $old = MsiProperties 'source.msi'
+          if ($old.UpgradeCode -ne $upgrade -or $old.ProductVersion -cne $env:FROM -or
+              $old.Manufacturer -cne 'Eyeotcco' -or $old.ProductCode -eq $env:TARGET_PRODUCT) { throw 'Unexpected original MSI identity' }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs/Eyeotcco'
+          $updater = Join-Path $app 'Eyeotcco.Update.exe'
+          $statusDir = Join-Path $env:LOCALAPPDATA 'Eyeotcco/Updates'
+          $shared = Join-Path $env:LOCALAPPDATA 'Eyeotcco/SoundPacks/Eopneunbyeol/Eopneunbyeol.dls'
+          if ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $statusDir) -or (Test-Path -LiteralPath $shared) -or
+              [ProductState]::MsiQueryProductState($old.ProductCode) -eq 5 -or
+              [ProductState]::MsiQueryProductState($env:TARGET_PRODUCT) -eq 5) { throw 'Runner was not clean' }
+          $setup = Start-Process msiexec.exe -ArgumentList '/i source.msi /qn /norestart /L*v initial-install.log' -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -notin 0, 3010) { throw "Original MSI exited $($setup.ExitCode)" }
+          if ((FileVersion3 $updater) -cne $env:FROM -or [ProductState]::MsiQueryProductState($old.ProductCode) -ne 5) { throw 'Original installation failed' }
+          $originalHash = FileDigest $updater
+          # No app launch: these are runner-only fixtures, never a user's configuration or audio.
+          New-Item -ItemType Directory -Path (Join-Path $app 'user-data') -Force | Out-Null
+          $config = Join-Path $app 'user-data/.mabiicco.config'
+          [IO.File]::WriteAllText($config, "ui.language=ko`napp.dls_file=@sorisomun-soundbank`nui.compact_track_panel=false`nqa.upgrade.sentinel=$env:GITHUB_RUN_ID`n", [Text.UTF8Encoding]::new($false))
+          $score = Join-Path $app 'user-data/upgrade-sentinel.mmi'
+          [IO.File]::WriteAllText($score, "[mml-score]`nversion=1`ntitle=Upgrade preservation fixture`n", [Text.UTF8Encoding]::new($false))
+          New-Item -ItemType Directory -Path (Split-Path -Parent $shared) -Force | Out-Null
+          [IO.File]::WriteAllText($shared, "Independent soundpack fixture $env:GITHUB_RUN_ID", [Text.UTF8Encoding]::new($false))
+          $before = @{ Config = (FileDigest $config); Score = (FileDigest $score); Shared = (FileDigest $shared) }
+          if ((FileDigest $updater) -cne $originalHash) { throw 'Original helper was changed' }
+
+          # 1.6.3 requires a live editor and explicit confirmation for --apply.
+          # Check and prepare through the original helper, then install that MSI in CI.
+          function Invoke-UpdateHelper([string]$arguments) {
+            $proc = Start-Process -FilePath $updater -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput 'reply.txt' -RedirectStandardError 'error.txt'
+            if ($proc.ExitCode -ne 0) { throw "Helper $arguments failed. $(Get-Content -LiteralPath 'error.txt' -Raw)" }
+            return (Get-Content -LiteralPath 'reply.txt' -Raw).Trim()
+          }
+          $due = (Get-Date).AddMinutes(5)
+          do {
+            $reply = Invoke-UpdateHelper '--check'
+            if ($reply -ceq "EYEOTCCO_UPDATE_V1`tAVAILABLE`t$env:TARGET") { break }
+            if ((Get-Date) -ge $due) { throw "Unexpected public offer: $reply" }
+            Start-Sleep -Seconds 5
+          } while ($true)
+          $reply = Invoke-UpdateHelper "--prepare $env:TARGET"
+          if ($reply -cnotmatch '^EYEOTCCO_UPDATE_V1\tPREPARED\t1\.6\.4\t([a-f0-9]{32})$') { throw "Unexpected preparation: $reply" }
+          $job = Join-Path $statusDir "confirmed-$env:TARGET-$($Matches[1])"
+          $installedMsi = Join-Path $job 'package.msi'
+          $manifest = Join-Path $job 'manifest.txt'
+          if (Compare-Object $expected @(Get-Content -LiteralPath $manifest) -SyncWindow 0 -CaseSensitive) { throw 'Public descriptor differs from signed release' }
+          if ((FileDigest $installedMsi) -cne $expected[3] -or (Get-Item -LiteralPath $installedMsi).Length -ne [long]$expected[2]) { throw 'Prepared MSI mismatch' }
+          $verifyArgs = '--verify "' + $manifest + '" "' + $installedMsi + '"'
+          $verify = Start-Process -FilePath $updater -ArgumentList $verifyArgs -WindowStyle Hidden -Wait -PassThru
+          if ($verify.ExitCode -ne 0 -or (FileDigest $updater) -cne $originalHash) { throw 'Original helper rejected the downloaded package' }
+          $installArgs = '/i "' + $installedMsi + '" /qn /norestart /L*v target-install.log MSIRESTARTMANAGERCONTROL=DisableShutdown MSIDISABLERMRESTART=1'
+          $setup = Start-Process msiexec.exe -ArgumentList $installArgs -WindowStyle Hidden -Wait -PassThru
+          if ($setup.ExitCode -notin 0, 3010) { throw "Target MSI exited $($setup.ExitCode)" }
+          $new = MsiProperties $installedMsi
+          if ($new.UpgradeCode -ne $upgrade -or $new.ProductVersion -cne $env:TARGET -or
+              $new.ProductCode -ne $env:TARGET_PRODUCT -or $new.Manufacturer -cne 'Eyeotcco') { throw 'Target MSI identity mismatch' }
+          if ([ProductState]::MsiQueryProductState($env:TARGET_PRODUCT) -ne 5 -or
+              [ProductState]::MsiQueryProductState($old.ProductCode) -eq 5) { throw 'MSI product replacement failed' }
+          if ((FileVersion3 $updater) -cne $env:TARGET) { throw 'Installed updater version mismatch' }
+          if ((FileDigest $config) -cne $before.Config -or (FileDigest $score) -cne $before.Score -or
+              (FileDigest $shared) -cne $before.Shared) { throw 'Settings, score or independent soundpack changed' }
+          $index = @(Get-ChildItem -LiteralPath $app -File -Filter '*.json')
+          if ($index.Count -ne 1) { throw 'Expected one payload manifest' }
+          $payload = Get-Content -LiteralPath $index[0].FullName -Encoding utf8 -Raw | ConvertFrom-Json
+          $jar = Join-Path $app 'app/Eyeotcco.jar'
+          if ($payload.product -cne 'Eyeotcco' -or $payload.version -cne "Beta-$env:TARGET" -or
+              $payload.overlaySHA256 -cne $env:TARGET_JAR_SHA -or (FileDigest $jar) -cne $env:TARGET_JAR_SHA) { throw 'The 1.6.4 editor JAR was not installed' }
+          $rootPrefix = [IO.Path]::GetFullPath($app).TrimEnd('\') + '\'
+          $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($entry in $payload.files) {
+            if ([IO.Path]::IsPathRooted($entry.path) -or -not $paths.Add($entry.path)) { throw 'Invalid or duplicate payload path' }
+            $file = [IO.Path]::GetFullPath((Join-Path $app $entry.path))
+            if (-not $file.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+                -not (Test-Path -LiteralPath $file -PathType Leaf) -or
+                (Get-Item -LiteralPath $file).Length -ne $entry.bytes -or
+                (FileDigest $file) -cne $entry.sha256) { throw "Installed payload verification failed: $($entry.path)" }
+          }
+          $banks = @(Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'packaging/soundbanks.json') -Encoding utf8 -Raw | ConvertFrom-Json)
+          $actualBanks = @(Get-ChildItem -LiteralPath (Join-Path $app 'soundpack') -Filter '*.dls' -Recurse -File)
+          if ($banks.Count -ne 6 -or $actualBanks.Count -ne 6) { throw 'The complete six-file soundbank bundle is missing' }
+          foreach ($bank in $banks) {
+            $file = Join-Path $app "soundpack/$($bank.path)"
+            if ((Get-Item -LiteralPath $file).Length -ne $bank.bytes -or (FileDigest $file) -cne $bank.sha256) { throw "Soundbank differs from release metadata: $($bank.path)" }
+          }
+          "Windows $env:FROM to $env:TARGET passed public update check, preparation, signature verification and silent MSI installation. Verified $($payload.files.Count) payload hashes, six soundbanks and preserved files." | Add-Content $env:GITHUB_STEP_SUMMARY

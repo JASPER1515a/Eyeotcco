@@ -1,0 +1,25 @@
+name: Verify public Eyeotcco Intel Mac upgrades from 1.6.3 to 1.6.4
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upgrade-macos-x86_64-164.yml', 'packaging/macos/verify_upgrade_164.sh']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  TARGET_JAR_SHA: 'ecb22fd497fba137c9470f82e3fb22462c0617636448a59a02b8fc967dd35107'
+jobs:
+  macos:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      ARCH: x86_64
+      OLD_SHA: '8a062b38aceaa47216e0c789f123eab1e7023d9401fa0f1c71d3e3e56708ce7b'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Run the original 1.6.3 updater on Intel Mac
+        run: /bin/bash packaging/macos/verify_upgrade_164.sh
