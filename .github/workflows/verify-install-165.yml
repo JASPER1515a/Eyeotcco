@@ -4,6 +4,12 @@ on:
     branches: [main]
     paths: ['.github/workflows/verify-install-165.yml']
   workflow_dispatch:
+    inputs:
+      apple_host:
+        description: macOS version for the Apple Silicon runtime test
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
 permissions:
   contents: read
 env:
@@ -63,12 +69,12 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-15
+            runner: macos-26
             sha: '206f3b8402fa71668c86582596e25780e45ab83f6e132076098739a03e295486'
           - arch: x86_64
             runner: macos-15-intel
             sha: '0e193d3a7b510a9cdb09b189375be49919e67975ce908421fc678fadf2f5cce0'
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'arm64' && inputs.apple_host == 'macos-15' && 'macos-15' || matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -87,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = "$ARCH"
-          if [[ "$GITHUB_EVENT_NAME" == push && "$ARCH" == arm64 ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && "$ARCH" == x86_64 ]]; then
             for feed in latest.txt latest-macos-arm64.txt latest-macos-x86_64.txt; do
               curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 4096 "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$feed" -o "$feed"
               cmp "$feed" "packaging/feeds/1.6.4/$feed"
