@@ -12,7 +12,7 @@
 
 [이엇꼬 1.6.5 베타](https://github.com/JASPER1515a/Eyeotcco/releases/tag/v1.6.5)는 Windows와 Mac에서 직접 설치할 수 있습니다. 기존 화면에서 오른쪽 위 **뉴 비주얼**을 눌러 새 편집 화면을 사용해 보세요. 두 화면 모두 노트와 슬러를 더 쉽게 구분할 수 있습니다.
 
-**현재 자동 업데이트로 제공되는 버전은 [1.6.4](https://github.com/JASPER1515a/Eyeotcco/releases/tag/v1.6.4)입니다.** 1.6.5를 사용하려면 편집 중인 악보를 저장하고 이엇꼬 창을 모두 닫은 뒤 아래 파일로 설치하세요.
+현재 자동 업데이트 대상 버전은 [최신 정식 릴리스](https://github.com/JASPER1515a/Eyeotcco/releases/latest)에서 확인할 수 있습니다. 1.6.5를 직접 설치하려면 편집 중인 악보를 저장하고 이엇꼬 창을 모두 닫은 뒤 아래 파일을 사용하세요.
 
 ### Windows
 

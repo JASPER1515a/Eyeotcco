@@ -1,0 +1,63 @@
+name: Test the 1.6.5 signature reader on Windows
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/check-dispatch-165.yml'
+      - 'packaging/windows/Eyeotcco-1.6.5-Dispatch.ps1'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify synthetic public feeds in Windows PowerShell 5.1 without publishing
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression
+          . .\packaging\windows\Eyeotcco-1.6.5-Dispatch.ps1
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Expected Windows PowerShell' }
+          if (!(Get-Content -Raw -LiteralPath packaging/Channel.cs).Contains($publicXml)) { throw 'Public key mismatch' }
+          $folder = Join-Path $env:RUNNER_TEMP 'local-test'
+          [void](New-Item -Type Directory $folder)
+          Set-Location $folder
+          $testKey = [Security.Cryptography.RSACryptoServiceProvider]::new(3072)
+          $testKey.PersistKeyInCsp = $false
+          $official = [Security.Cryptography.RSA]::Create()
+          $official.FromXmlString($publicXml)
+          try {
+            foreach ($t in $targets) {
+              $body = "Eyeotcco/$($t.Channel)/stable/1`n1.6.5`n$($t.Size)`n$($t.Hash)`n"
+              $bytes = [Text.Encoding]::ASCII.GetBytes($body)
+              $sig = [Convert]::ToBase64String($testKey.SignData($bytes,'SHA256'))
+              [IO.File]::WriteAllText((Join-Path $folder $t.Name), "$body$sig`n", [Text.Encoding]::ASCII)
+            }
+            python -m zipfile -c sanity.zip latest.txt latest-macos-arm64.txt latest-macos-x86_64.txt
+            if ($LASTEXITCODE) { throw 'Could not build fixture' }
+            python -c "import zipfile as z; src=z.ZipFile('sanity.zip'); dst=z.ZipFile('Signed-1.6.5.zip','w',z.ZIP_STORED); [dst.writestr(n,src.read(n)) for n in src.namelist()]; dst.close()"
+            if ($LASTEXITCODE) { throw 'Could not store fixture' }
+            $zip = Join-Path $folder 'Signed-1.6.5.zip'
+            if ((Get-Item $zip).Length -ne 2223) { throw 'Unexpected fixture size' }
+            $valid = Get-SignedPayload $zip $testKey
+            if (!$valid -or $valid.Count -ne 3) { throw 'Expected three signatures' }
+            foreach ($field in @('win','intel','arm')) {
+              if ($valid[$field].Length -ne 512) { throw 'Incorrect workflow payload' }
+            }
+            if (Get-SignedPayload $zip $official) { throw 'Test signature accepted by official key' }
+            function Start-Process { throw 'Do not launch a browser in tests' }
+            $match = Wait-SignedPayload $folder $testKey
+            if ($match.File -ne 'Signed-1.6.5.zip') { throw 'Expected file not detected' }
+            $bad = [IO.File]::ReadAllBytes($zip)
+            $bad[90] = $bad[90] -bxor 1
+            [IO.File]::WriteAllBytes($zip, $bad)
+            if (Get-SignedPayload $zip $testKey) { throw 'Modified data accepted' }
+            Write-Host 'PASS: three signatures, download discovery, official key rejection, tamper rejection. No dispatch.'
+          } finally {
+            $testKey.Dispose()
+            $official.Dispose()
+          }

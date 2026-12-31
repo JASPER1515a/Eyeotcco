@@ -153,6 +153,8 @@ def publish(release, feeds):
         verify_uploaded(validate_release(current), feeds, True)
         verify_urls(feeds, latest=False)
         guard()
+        current = api(endpoint)
+        verify_uploaded(validate_release(current), feeds, True)
         require(current["prerelease"] and current["body"] == release["body"], "Release changed")
         release = api(endpoint, patch={"prerelease": False, "make_latest": "true", "body": new_body})
     verify_uploaded(validate_release(release), feeds, True)
