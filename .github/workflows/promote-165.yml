@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/promote-165.yml'
       - 'packaging/promote_165.py'
+      - 'packaging/verify_upgrade_165.ps1'
+      - 'packaging/macos/verify_upgrade_165.sh'
       - 'packaging/feeds/1.6.5/latest*.txt'
   workflow_dispatch:
     inputs:
@@ -60,3 +62,82 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: /usr/bin/python3 packaging/promote_165.py --publish
+
+  channel:
+    name: Identify the published version tested by the stock updaters
+    needs: [verify, activate]
+    if: >-
+      always() && !cancelled() && needs.verify.result == 'success' &&
+      ((needs.verify.outputs.ready == 'false' && needs.activate.result == 'skipped') ||
+       (needs.verify.outputs.ready == 'true' && needs.activate.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      version: ${{ steps.live.outputs.version }}
+    steps:
+      - id: live
+        name: Require the expected public release and its three update files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READY: ${{ needs.verify.outputs.ready }}
+        run: |
+          set -euo pipefail
+          case "$READY" in
+            true)  version=1.6.5; id=505358928; mode='Post-release test' ;;
+            false) version=1.6.4; id=503455317; mode='Current channel test only. 1.6.5 still needs three valid signatures' ;;
+            *) exit 1 ;;
+          esac
+          gh api repos/JASPER1515a/Eyeotcco/releases/latest > "$RUNNER_TEMP/release.json"
+          jq -e --arg tag "v$version" --argjson id "$id" '
+            .tag_name == $tag and .id == $id and .draft == false and .prerelease == false and
+            ([.assets[]|select(.state=="uploaded")|.name] |
+              contains(["latest.txt","latest-macos-arm64.txt","latest-macos-x86_64.txt"]))' "$RUNNER_TEMP/release.json"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "$mode. Active channel is v$version." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    needs: channel
+    if: always() && !cancelled() && needs.channel.result == 'success' && github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    name: Windows x64 public update to ${{ needs.channel.outputs.version }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Exercise the original installed updater against the live public feed
+        shell: pwsh
+        env:
+          TARGET_VERSION: ${{ needs.channel.outputs.version }}
+          EYEOTCCO_RUNNER_KIND: ${{ runner.environment }}
+        run: ./packaging/verify_upgrade_165.ps1
+
+  macos:
+    name: macOS ${{ matrix.arch }} public update to ${{ needs.channel.outputs.version }}
+    needs: channel
+    if: always() && !cancelled() && needs.channel.result == 'success' && github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      ARCH: ${{ matrix.arch }}
+      TARGET_VERSION: ${{ needs.channel.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Run the previous public Mac updater with an open editor lock
+        run: /bin/bash packaging/macos/verify_upgrade_165.sh
