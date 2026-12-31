@@ -151,6 +151,30 @@ public final class MabiIccoProperties {
 	public final EnumProperty<GrayNoteTone> grayNoteTone = new EnumProperty<>("ui.gray_note_tone", GrayNoteTone.values(), GrayNoteTone.GRAYSCALE, t -> ColorSet.setGrayNotes(t == GrayNoteTone.GRAYSCALE));
 
 	/** UIスケールを100%に固定する */
+	// Both views share the editor. Keep each view's chosen theme when switching.
+	public final Property<Boolean> newVisual = new BooleanProperty("ui.new_visual", false, VisualStyle::setModern);
+	public final Property<String> whitePalette = new StringProperty("ui.white_palette", "", VisualStyle::load);
+	public boolean switchVisual() {
+		boolean wasModern = newVisual.get();
+		Laf before = laf.get();
+		String other = properties.getProperty("ui.alternate_laf", "LIGHT");
+		Laf after;
+		try { after = Laf.valueOf(other); } catch (IllegalArgumentException e) { after = Laf.LIGHT; }
+		VisualStyle.setModern(!wasModern);
+		if (after.update() == null) {
+			VisualStyle.setModern(wasModern);
+			before.update();
+			return false;
+		}
+		// Write mode, theme, and return theme in one configuration save.
+		properties.setProperty("ui.alternate_laf", before.name());
+		properties.setProperty("ui.new_visual", Boolean.toString(!wasModern));
+		laf.set(after);
+		return true;
+	}
+
+	public final Property<Boolean> trackSidebar = new BooleanProperty("ui.track_sidebar", true);
+	public final Property<Boolean> reduceMotion = new BooleanProperty("ui.reduce_motion", false);
 	public final Property<Boolean> uiscaleDisable = new BooleanProperty("ui.scale_disable", false);
 	public final EnumProperty<TopUiScale> topUiScale = new EnumProperty<>("ui.top_ui_size", TopUiScale.values(), TopUiScale.P100);
 	/** Compact mobile-export part summary; independent from piano roll and main toolbar scale. */

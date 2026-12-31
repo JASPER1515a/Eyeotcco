@@ -158,7 +158,8 @@ public final class TieGuidePanel extends JPanel {
             <p>Mobile pitched instruments use the starting volume in preview. With <code>v15c&amp;v0de</code>, the slurred <code>d</code> keeps the original gain and the separate <code>e</code> is silent. With <code>v0c&amp;v15de</code>, the first two notes are silent and <code>e</code> sounds. In-game flute recordings confirm the behavior for positive volume changes. The preview applies the same rule to other instruments and to zero volume. Equivalent in-game measurements are still pending.</p>
             <p>To hear how long a sound lasts, start playback at or before the first note of the slur. Seeking into a sustained sample starts the sample again at the cursor. The decay you hear is that of the selected soundbank.</p>
             <p>The optional Eopneunbyeol Sound Pack covers 13 pitched instruments, bass drum and cymbals. The ordinary instrument recordings capture playback of the original sound files. Selected flute and piano passages also use in-game recordings. If a score uses an instrument marked <b>no preview recording</b>, add a DLS containing it to the DLS settings.</p>
-            <h2>Orange lines and &amp;△ markers</h2>
+            <h2>Reading the slur curves</h2>
+            <p>Blue curves link notes. Orange marks a timbre boundary and violet marks a measured flute result. Point to a curve or its first note to see details in the status bar.</p>
             <p>Orange lines mark timbre boundaries. A slur crossing one can sound different from playing the notes separately. A crossing alone does not block export, and only some crossings produce an octave shift.</p>
             <h2>The flute changes octave</h2>
             <p>Flute slurs were tested in separate in-game recordings. The second note of a slurred pair was compared with the same note played on its own. Tests used <b>v10, t120 and two touching eighth notes (48 ticks each)</b>.</p>
@@ -179,7 +180,8 @@ public final class TieGuidePanel extends JPanel {
             <p>모바일 선율 악기 미리듣기도 첫 음의 볼륨을 따릅니다. <code>v15c&amp;v0de</code>에서는 슬러로 이은 <code>d</code>까지 원래 세기로 울리고 따로 치는 <code>e</code>부터 무음입니다. <code>v0c&amp;v15de</code>에서는 처음 두 음이 모두 무음이고 <code>e</code>에서 소리가 납니다. 게임 녹음으로 비교한 범위는 플루트에서 0보다 큰 볼륨끼리 바꾼 경우입니다. 다른 악기와 <code>v0</code>에도 같은 규칙을 적용하며, 이 조건의 게임 실측값은 아직 없습니다.</p>
             <p>발음 길이를 비교할 때는 슬러의 첫 음이나 그 앞에서 재생하세요. 이어지는 소리 중간에서 재생을 시작하면 커서 위치에서 샘플이 처음부터 울립니다. 미리듣기의 감쇠 시간은 선택한 음원에 따라 달라집니다.</p>
             <p>별도로 설치하는 없는별 사운드팩에는 원음 파일을 재생한 소리를 녹음해 만든 선율 악기 13종과 큰북·심벌즈가 들어 있습니다. 플루트와 피아노의 일부 구간에는 게임 연주를 녹음한 소리도 사용합니다. 악기에 <b>미리듣기 녹음 없음</b>이 표시되면 해당 악기의 DLS를 음원 설정에 추가해 들어 보세요.</p>
-            <h2>주황색 경계와 &amp;△가 보여요</h2>
+            <h2>이음줄 색과 음색 경계</h2>
+            <p>파란 곡선은 일반 연결, 주황색은 음색 경계를 넘는 연결, 보라색은 게임에서 옥타브 변화를 실측한 플루트 연결입니다. 곡선이나 앞 음에 마우스를 올리면 아래 상태 표시줄에서 세부 정보를 볼 수 있습니다.</p>
             <p>주황색 선은 음색 경계입니다. 그 경계를 넘는 연결은 일반음으로 각각 칠 때와 다른 음색이 들릴 수 있어 주의 표시를 합니다. 경계 통과만으로 내보내기 오류가 되지는 않으며, 옥타브 변화는 일부 조건에서만 확인되었습니다.</p>
             <h2>플루트의 옥타브가 달라져요</h2>
             <p>일반음의 경계 보고서와 <b>별도의 게임 플루트 녹음 관측</b>을 구분합니다. 아래 결과는 <b>v10 · t120 · 각 음 8분음표(48틱) · 맞닿은 두 음만 연결</b>한 조건에서, 같은 뒤 음을 따로 쳤을 때와 비교한 것입니다.</p>
@@ -202,7 +204,8 @@ public final class TieGuidePanel extends JPanel {
             <p>モバイル版の旋律楽器の試聴でも、最初の音量が続きます。<code>v15c&amp;v0de</code> では、スラーでつながった <code>d</code> まで元の音量で鳴り、独立した <code>e</code> は無音になります。<code>v0c&amp;v15de</code> では最初の2音が無音になり、<code>e</code> で音が出ます。ゲーム内録音で比較したのは、フルートの音量を正の値の間で変更した場合です。他の楽器と <code>v0</code> にも同じ規則を適用していますが、これらの条件のゲーム内測定値はまだありません。</p>
             <p>音の長さを比べるときは、スラーの先頭かその前から再生してください。持続音の途中から再生すると、カーソル位置でサンプルが最初から鳴ります。試聴時の減衰時間は選んだ音源によって変わります。</p>
             <p>別途インストールする Eopneunbyeol サウンドパックでは、旋律楽器13種と大太鼓・シンバルの元の音声ファイルを再生し、その出力を録音しています。フルートとピアノの一部にはゲーム内演奏の録音も使用しています。<b>試聴用録音なし</b> と表示される楽器は、その楽器を収録した DLS を音源設定に追加すると試聴できます。</p>
-            <h2>オレンジ色の線と &amp;△ が表示される</h2>
+            <h2>スラーの色と音色境界</h2>
+            <p>通常は青、音色境界をまたぐとオレンジ、ゲーム内で実測したフルートの接続は紫で表示します。曲線か前の音にポインターを置くと下部に詳細が表示されます。</p>
             <p>オレンジの線は音色境界を示します。境界をまたぐと、各音を単独で鳴らしたときと音色が異なる場合があります。境界をまたぐだけで書き出しエラーになることはなく、オクターブ変化が確認されたのは一部の条件のみです。</p>
             <h2>フルートのオクターブが変わる</h2>
             <p>通常音の境界報告とは別に、ゲーム内でフルートのスラーを録音し、後ろの音を単独で鳴らした場合と比較しました。測定条件は<b>v10、t120、接する8分音符（各48ティック）を2音だけ接続</b>です。</p>

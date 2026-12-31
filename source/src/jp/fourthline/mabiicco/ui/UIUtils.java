@@ -255,7 +255,18 @@ public final class UIUtils {
 		private final T obj;
 		private GroupToggleButtonWith(String text, Icon icon, T obj) {
 			super(icon);
-			this.obj = obj;
+            setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            this.obj = obj;
+        }
+        @Override public void updateUI() {
+            super.updateUI();
+            setRolloverEnabled(true);
+            setBorderPainted(false);
+            setContentAreaFilled(false);
+            setOpaque(false);
+        }
+        @Override protected void paintComponent(java.awt.Graphics graphics) {
+            StudioButton.draw(this, graphics);
 		}
 		@Override
 		public T get() {

@@ -132,7 +132,10 @@ public final class TiePreviewMenu {
             if (parent instanceof MainFrame owner) EyeotccoOnboarding.show(owner);
         });
         menu.add(onboarding);
-        bar.add(menu, Math.max(0, bar.getMenuCount() - 1));
+        // The right-hand appearance controls are not menus. Insert before Help.
+        int at = bar.getMenuCount() - 1;
+        while (at > 0 && bar.getMenu(at) == null) at--;
+        bar.add(menu, Math.max(0, at));
         bar.revalidate();
         bar.repaint();
         return option;

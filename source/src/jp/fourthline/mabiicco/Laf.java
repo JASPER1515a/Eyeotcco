@@ -35,6 +35,7 @@ public enum Laf implements SettingButtonGroupItem {
 		try {
 			UIManager.setLookAndFeel( lafName );
 			setUIFont();
+			VisualStyle.setWhite(this == LIGHT);
 			jp.fourthline.mabiicco.tie.EyeotccoTheme.install(lightMode, this == GRAY);
 		} catch (ClassNotFoundException | InstantiationException | IllegalAccessException
 				| UnsupportedLookAndFeelException e) {

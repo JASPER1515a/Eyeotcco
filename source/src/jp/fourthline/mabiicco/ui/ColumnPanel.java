@@ -4,13 +4,15 @@
 
 package jp.fourthline.mabiicco.ui;
 
-import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.Frame;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.Path2D;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.event.MouseMotionListener;
@@ -25,11 +27,13 @@ import javax.swing.SwingUtilities;
 import javax.swing.event.PopupMenuEvent;
 import javax.swing.event.PopupMenuListener;
 
+import jp.fourthline.mabiicco.VisualStyle;
 import jp.fourthline.mabiicco.ActionDispatcher;
 import jp.fourthline.mabiicco.MabiIccoProperties;
 import jp.fourthline.mabiicco.midi.MabiDLS;
-import jp.fourthline.mabiicco.ui.color.ColorManager;
 import jp.fourthline.mabiicco.ui.color.ColorSet;
+import jp.fourthline.mabiicco.ui.color.ColorManager;
+import jp.fourthline.mabiicco.ui.color.ScaleColor;
 import jp.fourthline.mabiicco.ui.editor.IEditAlign;
 import jp.fourthline.mabiicco.ui.editor.BarLineEditor;
 import jp.fourthline.mabiicco.ui.editor.IMarkerEditor;
@@ -51,14 +55,50 @@ import jp.fourthline.mmlTools.core.MMLException;
 public final class ColumnPanel extends JPanel implements MouseListener, MouseMotionListener, IViewTargetMarker {
 	private static final long serialVersionUID = -6609938350741425221L;
 
-	private static final ColorSet BEAT_BORDER_COLOR = ColorSet.create(new Color(0.4f, 0.4f, 0.4f), new Color(0x71808A));
-	private static final Color TEMPO_MAKER_FILL_COLOR = new Color(0.4f, 0.8f, 0.8f);
-	private static final Color MAKER_FILL_COLOR = new Color(0.2f, 0.8f, 0.2f);
-	private static final Color TIME_SIGNATURE_FILL_COLOR = new Color(255, 165, 0);
+	private static final ColorSet BEAT_BORDER_COLOR = ColorSet.create(new Color(0xA0A5AB), new Color(0x747981));
+	private static final ColorSet CLASSIC_EDGE = ColorSet.create(new Color(0x666666), new Color(0x71808A));
+	private static final ColorSet CLASSIC_TEXT = ColorSet.create(Color.DARK_GRAY, Color.LIGHT_GRAY);
+	private static final Color CLASSIC_TEMPO = new Color(0x66CCCC);
+	private static final Color CLASSIC_MARKER = new Color(0x33CC33);
+	private static final Color CLASSIC_TIME = new Color(0xFFA500);
+	private static final java.awt.BasicStroke CLASSIC_DASH = new java.awt.BasicStroke(1f,java.awt.BasicStroke.CAP_BUTT,
+			java.awt.BasicStroke.JOIN_MITER,10f,new float[]{2f,4f},0f);
+
+	static Color rulerSurface() {
+		if (!VisualStyle.modern()) return javax.swing.UIManager.getColor("Panel.background");
+		return ScaleColor.tintedPaper() ? VisualStyle.mix(VisualStyle.background(), Color.BLACK, .025) : RULER_SURFACE.get();
+	}
+	static Color rulerEdge() {
+		if (!VisualStyle.modern()) return CLASSIC_EDGE.get();
+		return ScaleColor.tintedPaper() ? VisualStyle.mix(VisualStyle.background(), Color.BLACK, .18) : RULER_DETAIL.get();
+	}
+	private static boolean tintCurrentMeasure() {
+		return VisualStyle.custom() && (ScaleColor.tintedPaper() ||
+				!VisualStyle.selection().equals(VisualStyle.PRESETS.get(0).selection()));
+	}
+	private static Color currentSurface() {
+		return tintCurrentMeasure() ? VisualStyle.mix(VisualStyle.background(), VisualStyle.selection(), .12)
+				: CURRENT_SURFACE.get();
+	}
+	private static Color currentText() {
+		return tintCurrentMeasure() ? VisualStyle.readable(VisualStyle.selection(), currentSurface(), 4.5)
+				: CURRENT_TEXT.get();
+	}
+	private static final ColorSet RULER_SURFACE = ColorSet.create(new Color(0xF4F5F6), new Color(0x28292C));
+	private static final ColorSet RULER_NUMBERS = ColorSet.create(new Color(0xFAFAFB), new Color(0x2C2D30));
+	private static final ColorSet RULER_DETAIL = ColorSet.create(new Color(0xCCD0D5), new Color(0x414347));
+	private static final ColorSet MEASURE_TEXT = ColorSet.create(new Color(0x40454B), new Color(0xD6D9DC));
+	private static final Font MEASURE_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 12);
+	private static final Font MARKER_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 11);
+	private static final ColorSet CURRENT_SURFACE = ColorSet.create(new Color(0xE1EDFA), new Color(0x273D57));
+	private static final ColorSet CURRENT_TEXT = ColorSet.create(new Color(0x0066CC), new Color(0x82BBFF));
+	private static final ColorSet TEMPO_MAKER_FILL_COLOR = ColorSet.create(new Color(0x157B6E), new Color(0x66CDBA));
+	private static final ColorSet MAKER_FILL_COLOR = ColorSet.create(new Color(0x478949), new Color(0x8CBD82));
+	private static final ColorSet TIME_SIGNATURE_FILL_COLOR = ColorSet.create(new Color(0xB47717), new Color(0xF1BE68));
 	private static final Color TARGET_MAKER_FILL_COLOR = new Color(0.9f, 0.7f, 0.0f, 0.6f);
 	private static final ColorSet START_COMMON_OFFSET_COLOR = ColorSet.create(new Color(255, 167, 227), Color.decode("#993366"));
 	private static final ColorSet START_OFFSET_COLOR = ColorSet.create(new Color(255, 202, 227), Color.decode("#996666"));
-	private static final ColorSet TEXT_COLOR = ColorSet.create(Color.DARK_GRAY, Color.LIGHT_GRAY);
+	private static final ColorSet TEXT_COLOR = ColorSet.create(new Color(0x32363B), new Color(0xC4C7CB));
 	private static final ColorSet WARN_COLOR = ColorSet.create(Color.decode("#FFC107"), Color.decode("#FFDD44"));
 	private static final int DRAW_HEIGHT = 32;
 	private static final int DRAW_OFFSET_HEIGHT = 6;
@@ -134,40 +174,71 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 
 		UIUtils.setRenderingHint(g2);
 
+		if (!VisualStyle.modern()) {
+			paintStartOffset(g2);
+			paintErr(g2);
+			paintWarn(g2);
+			paintRuler(g2, -1);
+			paintMarker(g2);
+			paintTempoEvents(g2);
+			paintTimeSignature(g2);
+			pianoRollView.paintSequenceLine(g2, getHeight());
+			paintTargetMarker(g2);
+			if (appProperties.viewVelocityLine.get()) paintVelocityLine(g2);
+			g2.dispose();
+			return;
+		}
+		g2.setColor(rulerSurface());
+		g2.fillRect(0, 0, getWidth(), getHeight());
+		g2.setColor(ScaleColor.tintedPaper() ? VisualStyle.background() : RULER_NUMBERS.get());
+		g2.fillRect(0, 0, getWidth(), 16);
+		long currentTick = pianoRollView.getSequencePlayPosition();
+		var measure = new jp.fourthline.mmlTools.Measure(mmlManager.getMMLScore(), (int)currentTick);
+		int start = pianoRollView.convertTicktoX(measure.measuredTick());
+		int end = pianoRollView.convertTicktoX(measure.measuredTick() + measure.getNumTime() * measure.getBeatTick());
+		g2.setColor(currentSurface());
+		g2.fillRect(start, 0, end - start, 16);
 		paintStartOffset(g2);
 		paintErr(g2);
 		paintWarn(g2);
-		paintRuler(g2);
-		paintMarker(g2);
-		paintTempoEvents(g2);
-		paintTimeSignature(g2);
-		pianoRollView.paintSequenceLine(g2, getHeight());
-		paintTargetMarker(g2);
-
 		if (appProperties.viewVelocityLine.get()) {
 			paintVelocityLine(g2);
 		}
+		paintRuler(g2, currentTick);
+		g2.setFont(MARKER_FONT);
+		paintMarker(g2);
+		paintTempoEvents(g2);
+		paintTimeSignature(g2);
+		paintTargetMarker(g2);
 
+		pianoRollView.paintSequenceLine(g2, getHeight());
+		// The playhead tip marks the same tick as the line through the roll.
+		int cursor = pianoRollView.convertTicktoX(pianoRollView.getSequencePlayPosition());
+		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		g2.translate(cursor + .5, 0);
+		Path2D tip = new Path2D.Float();
+		tip.moveTo(-4.5, 2); tip.quadTo(-4.5, 0, -2.5, 0);
+		tip.lineTo(2.5, 0); tip.quadTo(4.5, 0, 4.5, 2);
+		tip.lineTo(4.5, 6); tip.lineTo(0, 10.5); tip.lineTo(-4.5, 6); tip.closePath();
+		g2.fill(tip);
 		g2.dispose();
 	}
 
-	private static final float[] dash = { 2.0f, 4.0f };
-	private static final BasicStroke dashStroke = new BasicStroke(1.0f, 
-			BasicStroke.CAP_BUTT, 
-			BasicStroke.JOIN_MITER, 
-			10.0f, 
-			dash, 
-			0.0f);
 	/**
 	 * スタート位置未満の背景
 	 */
 	private void paintStartOffset(Graphics2D g) {
 		int width = getWidth();
-		var oldStroke = g.getStroke();
-		g.setStroke(dashStroke);
-		g.setColor(ColorSet.isDark() ? BEAT_BORDER_COLOR.get() : Color.GRAY);
-		g.drawLine(0, DRAW_HEIGHT, width, DRAW_HEIGHT);
-		g.setStroke(oldStroke);
+		if (VisualStyle.modern()) {
+			g.setColor(rulerEdge());
+			g.drawLine(0, getHeight() - 1, width, getHeight() - 1);
+		} else {
+			var previous = g.getStroke();
+			g.setStroke(CLASSIC_DASH);
+			g.setColor(ColorSet.isDark() ? CLASSIC_EDGE.get() : Color.GRAY);
+			g.drawLine(0, DRAW_HEIGHT, width, DRAW_HEIGHT);
+			g.setStroke(previous);
+		}
 
 		int x1 = pianoRollView.convertTicktoX(mmlManager.getActiveTrack().getCommonStartOffset());
 		int x2 = pianoRollView.convertTicktoX(mmlManager.getActiveMMLPartStartOffset());
@@ -208,15 +279,23 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 	/**
 	 * ルーラを表示します。
 	 */
-	private void paintRuler(Graphics2D g) {
+	private void paintRuler(Graphics2D g, long currentTick) {
 		MMLScore score = mmlManager.getMMLScore();
 		var timeSignatureIterator = score.getTimeSignatureList().iterator();
-		int measureTick = score.getTimeCountOnly() * score.getBeatTick();
+		int beatTick = score.getBeatTick();
+		int measureTick = score.getTimeCountOnly() * beatTick;
 		int m = 0;
 		int md = 0;
 		int y2 = getHeight();
 		long length = pianoRollView.convertXtoTick( getWidth() );
-		g.setColor(BEAT_BORDER_COLOR.get());
+		var clip = g.getClipBounds();
+		var originalFont = g.getFont();
+		boolean modern = VisualStyle.modern();
+		if (modern) g.setFont(MEASURE_FONT);
+		Color line = ScaleColor.tintedPaper() ? ScaleColor.grid().measure()
+				: (modern ? BEAT_BORDER_COLOR : CLASSIC_EDGE).get();
+		int digitWidth = g.getFontMetrics().charWidth('0');
+		int nextLabel = Integer.MIN_VALUE;
 
 		int nextMeasureOffset = 0;
 		TimeSignature timeSignature = timeSignatureIterator.hasNext() ? timeSignatureIterator.next() : null;
@@ -226,21 +305,40 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 
 		while (md < length) {
 			int x = pianoRollView.convertTicktoX(md);
-			int y1 = 0;
-
-			pianoRollView.drawBarLine(g, m, x, y2);
-			g.drawString(Integer.toString(m), x+2, y1+10);
+			if (x > clip.x + clip.width + 3) break;
 
 			if ( (timeSignature != null) && (m >= nextMeasureOffset) ) {
-				measureTick = timeSignature.getNumTime() * timeSignature.getBaseTick();
+				beatTick = timeSignature.getBaseTick();
+				measureTick = timeSignature.getNumTime() * beatTick;
 				timeSignature = timeSignatureIterator.hasNext() ? timeSignatureIterator.next() : null;
 				if (timeSignature != null) {
 					nextMeasureOffset = timeSignature.getMeasureOffset();
 				}
 			}
+			int endX = pianoRollView.convertTicktoX(md + measureTick);
+			if (endX + 3 >= clip.x) {
+				g.setColor(line);
+				pianoRollView.drawBarLine(g, m, x, y2);
+				if (modern && pianoRollView.convertTicktoX(beatTick) >= 8) {
+					for (int t = beatTick; t < measureTick; t += beatTick) {
+						int beatX = pianoRollView.convertTicktoX(md + t);
+						g.drawLine(beatX, y2 - 5, beatX, y2 - 1);
+					}
+				}
+			}
+			// Base the label stride on the bar number rather than the repaint clip.
+			int digits = m < 10 ? 1 : m < 100 ? 2 : m < 1000 ? 3 : m < 10000 ? 4 : 5;
+			if (!modern || x >= nextLabel) {
+				nextLabel = x + 13 + digits * digitWidth;
+				if (nextLabel >= clip.x) {
+					g.setColor(!modern ? line : md <= currentTick && currentTick < md + measureTick ? currentText() : MEASURE_TEXT.get());
+					g.drawString(Integer.toString(m), x + (modern ? 8 : 2), modern ? 12 : 10);
+				}
+			}
 			m++;
 			md += measureTick;
 		}
+		g.setFont(originalFont);
 	}
 
 	/**
@@ -258,10 +356,10 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 			int x = pianoRollView.convertTicktoX(tempo.getTickOffset());
 			if (x > clip.x + clip.width + 4) break;
 			if (x >= nextLabelX) {
-				drawMarker(g, tempo, TEMPO_MAKER_FILL_COLOR, 0);
+				drawMarker(g, tempo, VisualStyle.modern() ? TEMPO_MAKER_FILL_COLOR.get() : CLASSIC_TEMPO, 0);
 				nextLabelX = x + width;
 			} else {
-				g.setColor(TEMPO_MAKER_FILL_COLOR);
+				g.setColor(VisualStyle.modern() ? TEMPO_MAKER_FILL_COLOR.get() : CLASSIC_TEMPO);
 				g.drawLine(x, DRAW_HEIGHT - 1, x, DRAW_HEIGHT + 1);
 			}
 		}
@@ -293,14 +391,14 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 	private void paintMarker(Graphics2D g) {
 		if (appProperties.enableViewMarker.get()) {
 			for (Marker marker : mmlManager.getMMLScore().getMarkerList()) {
-				drawMarker(g, marker, MAKER_FILL_COLOR, -11);
+				drawMarker(g, marker, VisualStyle.modern() ? MAKER_FILL_COLOR.get() : CLASSIC_MARKER, -11);
 			}
 		}
 	}
 
 	private void paintTimeSignature(Graphics2D g) {
 		for (TimeSignature ts : mmlManager.getMMLScore().getTimeSignatureList()) {
-			drawMarker(g, ts, TIME_SIGNATURE_FILL_COLOR, 11);
+			drawMarker(g, ts, VisualStyle.modern() ? TIME_SIGNATURE_FILL_COLOR.get() : CLASSIC_TIME, 11);
 		}
 	}
 
@@ -315,14 +413,16 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 			}
 
 			// label
-			g.setColor(TEXT_COLOR.get());
+			g.setColor((VisualStyle.modern() ? TEXT_COLOR : CLASSIC_TEXT).get());
 			g.drawString(s, x+6, DRAW_HEIGHT-2+dy);
 
 			// icon
 			g.setColor(color);
 			g.fillPolygon(xPoints, yPoints, xPoints.length);
-			g.setColor(BEAT_BORDER_COLOR.get());
-			g.drawPolygon(xPoints, yPoints, xPoints.length);
+			if (!VisualStyle.modern()) {
+				g.setColor(CLASSIC_EDGE.get());
+				g.drawPolygon(xPoints, yPoints, xPoints.length);
+			}
 		} catch (MMLException e) {
 			e.printStackTrace();
 		}
@@ -340,7 +440,7 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 		// icon
 		g.setColor(TARGET_MAKER_FILL_COLOR);
 		g.fillPolygon(xPoints, yPoints, xPoints.length);
-		g.setColor(BEAT_BORDER_COLOR.get());
+		g.setColor((VisualStyle.modern() ? BEAT_BORDER_COLOR : CLASSIC_EDGE).get());
 		g.drawPolygon(xPoints, yPoints, xPoints.length);
 	}
 
@@ -351,17 +451,20 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 		}
 
 		int trackIndex = mmlManager.getActiveTrackIndex();
-		Color rectColor = ColorManager.defaultColor().getActiveRectColor(trackIndex);
-		g.setColor(rectColor);
+		boolean modern = VisualStyle.modern();
+		Color ink = PianoRollView.trackAccent(trackIndex);
+		g.setColor(modern ? new Color(ink.getRed(), ink.getGreen(), ink.getBlue(), 134)
+				: ColorManager.defaultColor().getActiveRectColor(trackIndex));
 
 		for (MMLNoteEvent noteEvent : activePart.getMMLNoteEventList()) {
 			int x = pianoRollView.convertTicktoX( noteEvent.getTickOffset() );
-			int width = pianoRollView.convertTicktoX( noteEvent.getTick() );
+			int width = pianoRollView.convertTicktoX(noteEvent.getEndTick()) - x;
 			int velocity = noteEvent.getVelocity();
 			if (velocity < 0)  velocity = 0;
 			if (velocity > MMLNoteEvent.MAX_VOL) velocity = MMLNoteEvent.MAX_VOL;
 			int y = DRAW_HEIGHT - velocity - 2;
-			g.drawLine(x, y, x+width-1, y);
+			if (modern) g.fillRect(x, y, Math.max(1, width - 1), 2);
+			else g.drawLine(x, y, x+width-1, y);
 		}
 	}
 

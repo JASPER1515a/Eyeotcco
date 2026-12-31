@@ -1,25 +1,31 @@
-# 이엇꼬 1.6.4 베타
+# 이엇꼬 1.6.5 베타
 
 ## 한국어
 
-이엇꼬 1.6.4 베타
+이엇꼬 1.6.5 베타
 
-- 설정 → 음원 파일(DLS) 변경에서 ‘전체 교체…’로 파일을 선택하고 확인을 누르면 재시작 없이 새 음원이 적용됩니다. ‘추가’한 파일은 목록 맨 위에 놓입니다. 같은 악기가 여러 파일에 있으면 위쪽 파일을 우선합니다.
-- ‘기본’을 누르면 소리소문 음원팩을 다시 선택할 수 있습니다. 손상된 파일은 적용하지 않고 기존 음원을 유지합니다. DLS를 적용하면 PC판 편집이 꺼지며 악보의 악기 번호와 MML은 그대로 유지됩니다.
-- 편집 도구나 악보집 분할 버튼을 클릭한 뒤 스페이스바를 누르면 해당 버튼이 다시 눌리던 문제를 고쳤습니다. 스페이스바 또는 F5로 재생하거나 일시 정지할 수 있습니다.
+- 오른쪽 위 ‘뉴 비주얼’을 누르면 트랙 목록이 왼쪽에 표시됩니다. ‘기존 화면’으로 언제든 돌아갈 수 있습니다. 화면마다 마지막 테마를 따로 기억합니다.
+- 뉴 비주얼의 ‘팔레트’에서 화이트 테마의 추천 색 조합 6개를 미리 보거나 선택 항목과 버튼, 배경의 색을 각각 바꿀 수 있습니다. ‘적용’을 누르면 저장됩니다.
+- 선택한 트랙의 노트에는 테두리가 생기고, 직접 선택한 노트는 노란색으로 빛납니다.
+- 슬러는 가운데가 굵은 곡선으로 표시됩니다. 곡선에 마우스를 올리면 하단 상태 표시줄에서 설명을 볼 수 있습니다. MML의 & 기호와 기존 단축키는 그대로입니다.
+- 다크 모드에서 흑건과 백건의 배경색을 구분하고 음 구분선과 옥타브 경계를 밝게 했습니다. 건반과 음 줄의 위치를 맞추고, 마우스가 가리키는 음 줄을 파란색으로 강조합니다.
 
 ## 日本語
 
-Eyeotcco 1.6.4 ベータ
+Eyeotcco 1.6.5 ベータ
 
-- 「音源ファイル(DLS)を変更する」で「すべて置換…」からファイルを選んで確定すると、再起動せずに音源が切り替わります。追加したファイルはリストの先頭に入り、同じ楽器が複数ある場合は上のファイルが優先されます。
-- 初期設定の音源にも戻せます。破損したファイルを選んだ場合は以前の音源を維持します。DLS を適用すると PC 版の編集モードはオフになりますが、楽器番号と MML は変わりません。
-- 編集ツールや楽譜の切り取りボタンをクリックした後にスペースキーでボタンが再び押される問題を修正しました。スペースキーまたは F5 で再生・一時停止ができます。
+- 右上の「新しい表示」を押すと、トラック一覧が左側に表示されます。「従来の表示」でいつでも戻せます。テーマは表示ごとに記憶されます。
+- 「新しい表示」の「パレット」で、ライトテーマの配色を6種類から選んで試せます。選択項目、ボタン、背景の色を個別に調整し、「適用」で保存できます。
+- 選択中のトラックの音符に輪郭線が付き、選択した音符は黄色に光ります。
+- スラーを中央が太い曲線で表示します。曲線にポインターを合わせると、画面下のステータスバーに説明が表示されます。MML の & 記号とショートカットは従来どおりです。
+- ダークモードで黒鍵と白鍵に対応する行の背景色を分け、各音とオクターブの境界線を明るくしました。鍵盤と行の位置をそろえ、ポインターのある行を青く表示します。
 
 ## English
 
-Eyeotcco 1.6.4 Beta
+Eyeotcco 1.6.5 Beta
 
-- In “Change the sound source file (DLS)”, choose “Replace all…”, select your files and confirm. The new pack plays immediately. Added files go to the top of the list. If more than one file supplies an instrument, the first one takes priority.
-- You can restore the default pack. A damaged file leaves the previous pack active. Applying DLS files turns off PC editing and preserves the score’s instrument numbers and MML.
-- Fixed Space activating the last editing tool or score splitting button you clicked. Press Space or F5 to play or pause.
+- Click “New visual” at the top right to move the track list to the left. Click “Classic” to switch back. Each layout remembers its own theme.
+- Open “Palette” in the new layout to preview six light theme presets or choose separate colors for selections, buttons and the background. Click “Apply” to save.
+- Notes on the active track have outlines. Selected notes glow yellow.
+- Slurs now appear as curves with a thicker center. Hover over a curve to see details in the status bar. The MML & symbol and keyboard shortcuts are unchanged.
+- Dark mode uses distinct backgrounds for black and white keys and brighter lines between pitches and octaves. The keys line up with their rows. A blue highlight follows the row under the pointer.

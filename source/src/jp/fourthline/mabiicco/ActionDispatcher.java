@@ -252,6 +252,15 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		testMode = b;
 	}
 
+	/** Refresh cached dialogs after an appearance change. Leave the active score and transport alone. */
+	public void refreshAuxiliaryWindows() {
+		if (mainFrame == null) return;
+		for (Component c : List.copyOf(updateUIComponents)) {
+			if (c != mainFrame) SwingUtilities.updateComponentTreeUI(c);
+		}
+		initializeFileChooser();
+	}
+
 	private void initializeFileChooser() {
 		openFileChooser = new FixFileChooser();
 		saveFileChooser = new FixFileChooser();

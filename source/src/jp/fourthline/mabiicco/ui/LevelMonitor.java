@@ -12,6 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 import javax.swing.JComponent;
+import javax.swing.UIManager;
 
 import jp.fourthline.mabiicco.midi.ISoundDataLine;
 import jp.fourthline.mabiicco.midi.MabiDLS;
@@ -24,7 +25,7 @@ public final class LevelMonitor extends JComponent implements ISoundDataLine {
 	private int counter = 0;
 	private int reduceCounter = 0;
 
-	private static final ColorSet borderColor = ColorSet.create(Color.LIGHT_GRAY, new Color(96, 96, 96));
+	private static final ColorSet borderColor = ColorSet.create(new Color(0xA5B8BE), new Color(0x485C70));
 	private static final ColorSet barColor = ColorSet.create(Color.LIGHT_GRAY, Color.GRAY);
 	private static final ColorSet holtBarColor = ColorSet.create(new Color(255, 128, 0), new Color(200, 96, 0));
 
@@ -95,12 +96,11 @@ public final class LevelMonitor extends JComponent implements ISoundDataLine {
 			int a1 = getValue();
 			int a2 = getHoltValue();
 
-			g.setColor(barColor.get());
-			if (a1 > 0) {
-				for (int i = 0; i <= a1; i+=3) {
-					g.fillRect(i, y, 2, barH);
-				}
-			}
+			Color accent = UIManager.getColor("Eyeotcco.accent");
+			g.setColor(StudioButton.color("border"));
+			g.fillRoundRect(x, y, 42, barH, barH, barH);
+			g.setColor(accent == null ? barColor.get() : accent);
+			if (a1 > 0) g.fillRoundRect(x, y, Math.min(42,a1+1), barH, barH, barH);
 			g.setColor(holtBarColor.get());
 			if (a2 > 0) {
 				g.fillRect(a2+x, y, 2, barH);
@@ -160,17 +160,13 @@ public final class LevelMonitor extends JComponent implements ISoundDataLine {
 	@Override
 	public void paintComponent(Graphics g) {
 		super.paintComponent(g);
-		g.setColor(getBackground());
-		g.fillRect(0, 0, getWidth(), getHeight());
-		g.setColor(borderColor.get());
-		g.drawRect(0, 0, getWidth()-1, getHeight()-1);
 
 		Graphics2D bars = (Graphics2D)g.create();
 		bars.scale(displayScale, displayScale);
-		int barH = 6;
+		int barH = 4;
 		int y = (int)(getHeight() / displayScale) / 2;
 		int leftY = (y - barH) / 2;
-		int RightY = y + leftY - 1;
+		int RightY = y + leftY - 2;
 		int x = 2;
 
 		int code = left.paint(bars, x, leftY, barH) << 16;

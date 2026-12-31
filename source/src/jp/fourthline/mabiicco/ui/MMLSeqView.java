@@ -97,6 +97,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	private final PianoRollScaler pianoRollScaler;
 	private final KeyboardView keyboardView;
 	private final JTabbedPane tabbedPane;
+	private final TrackRail trackRail;
 	private final ColumnPanel columnView;
 	private final JScrollPane velocityScrollPane;
 	private final JPanel mainPanel;
@@ -142,7 +143,13 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	 */
 	public MMLSeqView(Frame parentFrame) {
 		this.parentFrame = parentFrame;
-		panel = new JPanel(false);
+		panel = new JPanel(false) {
+			private static final long serialVersionUID = 1L;
+			@Override public void doLayout() {
+				syncSidebar();
+				super.doLayout();
+			}
+		};
 		panel.setLayout(new BorderLayout(0, 0));
 
 		// Scroll View (KeyboardView, PianoRollView) - CENTER
@@ -172,6 +179,10 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		tabbedPane = new TrackTabbedPane(this);
 		tabbedPane.addChangeListener(this);
 		panel.add(tabbedPane, BorderLayout.SOUTH);
+		trackRail = new TrackRail(this, tabbedPane);
+		trackRail.setVisible(false);
+		// Keep both time-aligned scroll panes in the same center column.
+		panel.add(trackRail, BorderLayout.WEST);
 
 		// PianoRollScaler
 		pianoRollScaler = new PianoRollScaler(this, pianoRollView, scrollPane, this, editor);
@@ -183,13 +194,105 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		keyboardEditor = new KeyboardEditor(parentFrame, this, keyboardView, editor, pianoRollView);
 
 		scrollPane.setRowHeaderView(keyboardView);
+		// Redraw the narrow keyboard guide under a stationary pointer during wheel scrolling.
+		scrollPane.getRowHeader().setScrollMode(javax.swing.JViewport.SIMPLE_SCROLL_MODE);
 		scrollPane.setColumnHeaderView(columnView);
+		scrollPane.setCorner(JScrollPane.UPPER_LEFT_CORNER, new MeterCorner());
 
 		initialSetView();
 		initializeMMLTrack();
 		refreshTrackPanelLayout();
 
 		startSequenceThread();
+	}
+
+	private final class MeterCorner extends javax.swing.JComponent {
+		private static final long serialVersionUID = 1L;
+		@Override protected void paintComponent(java.awt.Graphics g) {
+			if (!jp.fourthline.mabiicco.VisualStyle.modern()) return;
+			int w = getWidth(), h = getHeight();
+			g.setColor(ColumnPanel.rulerSurface());
+			g.fillRect(0, 0, w, h);
+			g.setColor(ColumnPanel.rulerEdge());
+			g.fillRect(w-1, 0, 1, h);
+			g.fillRect(0, h-1, w, 1);
+			if (mmlScore == null) return;
+			var m = new Measure(mmlScore, Math.max(0, (int)getSequencePosition()));
+			try {
+				String signature = m.timeCount() + "/" + m.timeBase();
+				g.setFont(new java.awt.Font(java.awt.Font.SANS_SERIF, java.awt.Font.BOLD, 12));
+				g.setColor(StudioButton.color("muted"));
+				var fm = g.getFontMetrics();
+				g.drawString(signature, (w-fm.stringWidth(signature))/2, (h+fm.getAscent()-fm.getDescent())/2);
+			} catch (jp.fourthline.mmlTools.core.MMLException ignored) {}
+		}
+	}
+
+	/** Keep the instrument guide visible without covering pitches at the top of the roll. */
+	JLabel timbreGuide() {
+		JLabel label = new JLabel(pianoRollView.boundaryStatus()) {
+			private static final long serialVersionUID = 1L;
+			@Override public java.awt.Color getForeground() { return StudioButton.color("muted"); }
+			@Override public Dimension getPreferredSize() {
+				var d = super.getPreferredSize();
+				if (getParent() != null && getParent().getWidth() > 0) d.width = Math.min(d.width, getParent().getWidth() / 2);
+				return d;
+			}
+		};
+		label.setBorder(new javax.swing.border.EmptyBorder(0,0,0,10));
+		label.setToolTipText(label.getText());
+		pianoRollView.addPropertyChangeListener("instrumentGuide", e -> {
+			label.setText(pianoRollView.boundaryStatus());
+			label.setToolTipText(label.getText());
+		});
+		var guide = new java.awt.event.MouseAdapter() {
+			private boolean showing;
+			private void display(String hint) {
+				if (hint==null && !showing) return;
+				showing = hint!=null;
+				String value = showing ? hint : pianoRollView.boundaryStatus();
+				if (!value.equals(label.getText())) {
+					label.setText(value);
+					label.setToolTipText(value);
+				}
+			}
+			@Override public void mouseMoved(java.awt.event.MouseEvent e) { display(pianoRollView.slurHint(e)); }
+			@Override public void mousePressed(java.awt.event.MouseEvent e) { display(null); }
+			@Override public void mouseExited(java.awt.event.MouseEvent e) { display(null); }
+		};
+		pianoRollView.addMouseMotionListener(guide);
+		pianoRollView.addMouseListener(guide);
+		scrollPane.getViewport().addChangeListener(e -> guide.display(null));
+		return label;
+	}
+
+	void refreshRail() {
+		if (trackRail != null) trackRail.refresh();
+	}
+
+	void toggleSidebar() {
+		if (!sidebarAvailable()) return;
+		var preference = MabiIccoProperties.getInstance().trackSidebar;
+		preference.set(!preference.get());
+		syncSidebar();
+		panel.revalidate();
+		panel.repaint();
+	}
+
+	private boolean sidebarAvailable() {
+		return jp.fourthline.mabiicco.VisualStyle.modern() && panel.getWidth() >= 1080 && javax.swing.UIManager.getLookAndFeel() instanceof com.formdev.flatlaf.FlatLaf;
+	}
+
+	private void syncSidebar() {
+		if (trackRail == null) return;
+		boolean available = sidebarAvailable();
+		boolean shown = available && MabiIccoProperties.getInstance().trackSidebar.get();
+		panel.putClientProperty("eyeotcco.sidebarAvailable", available);
+		if (trackRail.isVisible() == shown) return;
+		trackRail.setVisible(shown);
+		((TrackTabbedPane)tabbedPane).setRailVisible(shown);
+		panel.putClientProperty("eyeotcco.sidebarShown", shown);
+		refreshTrackPanelLayout();
 	}
 
 	public void setNoteAlignChanger(IntConsumer noteAlignChanger) {
@@ -241,6 +344,11 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		if (tabbedPane == null) return;
 		int height;
 		if (MabiIccoProperties.getInstance().compactTrackPanel.get()) {
+			boolean tabs = jp.fourthline.mabiicco.VisualStyle.modern() && trackRail != null && !trackRail.isVisible()
+					&& javax.swing.UIManager.getLookAndFeel() instanceof com.formdev.flatlaf.FlatLaf;
+			for (int i = 0; i < tabbedPane.getTabCount(); i++) {
+				if (tabbedPane.getComponentAt(i) instanceof MMLTrackView track) track.reserveTabSpace(tabs);
+			}
 			// Clear the old explicit 200px size before asking the tab UI to measure its children.
 			tabbedPane.setPreferredSize(null);
 			tabbedPane.invalidate();
@@ -327,11 +435,11 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		mmlScore.moveTrack(fromIndex, toIndex);
 
 		if (fromIndex < toIndex) {
-			for (int i = fromIndex+1; i < toIndex; i++) {
+			for (int i = fromIndex; i < toIndex; i++) {
 				mabiDLS.setMute(i, mabiDLS.getMute(i+1));
 			}
 		} else {
-			for (int i = mmlScore.getTrackCount()-1; i > toIndex; i--) {
+			for (int i = fromIndex; i > toIndex; i--) {
 				mabiDLS.setMute(i, mabiDLS.getMute(i-1));
 			}
 		}
@@ -372,6 +480,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	private void updateTrackTabIcon() {
+		refreshRail();
 		int len = tabbedPane.getTabCount();
 
 		for (int i = 0; i < len; i++) {
@@ -498,6 +607,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		int index = tabbedPane.getSelectedIndex();
 		mmlScore.setTrack(index, mml);
 		tabbedPane.setTitleAt(index, mml.getTrackName());
+		refreshRail();
 
 		// 表示を更新
 		MMLTrackView view = (MMLTrackView)tabbedPane.getComponentAt(index);
@@ -530,6 +640,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		MMLTrack track = getSelectedTrack();
 		new TrackPropertyPanel(track, this).showDialog(parentFrame);
 		tabbedPane.setTitleAt(tabbedPane.getSelectedIndex(), track.getTrackName());
+		refreshRail();
 	}
 
 	private void setViewPosition(int x) {
@@ -825,6 +936,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 			view.updateTrack();
 		}
 
+		refreshRail();
 		MabiDLS.getInstance().updateMidiControl(mmlScore);
 		undoEdit.saveState();
 		panel.repaint();

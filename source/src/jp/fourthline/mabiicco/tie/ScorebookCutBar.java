@@ -285,7 +285,7 @@ public final class ScorebookCutBar extends JComponent {
         Color background = UIManager.getColor("Panel.background");
         boolean dark = background != null
                 && background.getRed() * 299 + background.getGreen() * 587 + background.getBlue() * 114 < 128000;
-        return dark ? new Color(109, 209, 222) : ACCENT;
+        return color("Eyeotcco.accent", dark ? new Color(109, 209, 222) : ACCENT);
     }
     private static Color invalidColor() { return color("Eyeotcco.warning", INVALID); }
     private static Color overLimitColor() { return color("Eyeotcco.error", OVER_LIMIT); }
@@ -390,8 +390,12 @@ public final class ScorebookCutBar extends JComponent {
             if (columnsFit) {
                 drawFitted(g, trackLabel(track), x, rowBaseline, nameWidth - 10);
                 for (int part = 0; part < 3; part++) {
-                    g.setColor(partExceedsLimit(track, part) ? overLimitColor() : foreground);
-                    g.drawString(partCharactersText(track, part), x + nameWidth + part * columnWidth, rowBaseline);
+                    boolean over = partExceedsLimit(track, part);
+                    g.setColor(over ? overLimitColor() : foreground);
+                    int left = x + nameWidth + part * columnWidth;
+                    // Give an over-limit count a shape cue within the existing column gutter.
+                    if (over) g.fillRoundRect(left - 7, rowBaseline - 10, 3, 11, 3, 3);
+                    g.drawString(partCharactersText(track, part), left, rowBaseline);
                 }
             } else {
                 // Never truncate a numeric field into a plausible but incorrect count.
