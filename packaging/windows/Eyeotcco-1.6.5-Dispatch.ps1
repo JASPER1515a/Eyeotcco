@@ -3,7 +3,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $signer = Join-Path $PSScriptRoot 'Eyeotcco-1.6.5-Authorize.html'
-$signerHash = 'd9dd4c4ede424400a32f0d07c8ff664a0eefc9ae971d7cef6683564ceef26a8c'
+$signerHash = '83842ea43ea7b1c51980e05f4efea6d94f538e39885d94c1a23602ea4b8b82bc'
 $publicXml = '<RSAKeyValue><Modulus>vnedSX9RDzGGBKIaeDQ0UisIZ6zseTcX8OWPrW/bq/7X1CECunYk3HIlD7YKtwRulMKu2eLCS+UCOSFM51Qw5B8K9bOIzjGUDsvxRCQoWL6cx5L9wGVKn+1hRSUYRDR7R8IBrErB8lz0ndWNlEAjMea8tYLA9b0oteugiHook3zgJJTxcTIC86HyQUlxTe2k4HlcCXmRR7XRk6xLrN1Lv/U9bW6EXCBzRl8vHrWv4yRnakUwtiZvT7AljOK2s4PT22FzhrCewMGksYqYe/z+uBy8aSzqRM29PA3aPH6lHD5tVKGxW8lWVvUQ+RKluIbSOS3wLSwqJZmw8H7R+tYXZDedZsXtl/+LvDuHp3qaWIJTZNRtZhsWUaczNVlOwrdph6J1rvJcfdpdihXmM3wKcCGmDkOrmvYDUwioNzXCg/LCv094WWAP1tluoQSOMCHRg+IMaXqV0P1FLikaaeVqCUL9DQjtGvnPxnzadBiyuR3oyw8zm+mL6WAb+oRwDEOx</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
 $targets = @(
     @{ Field = 'win'; Name = 'latest.txt'; Channel = 'x64'; Size = '2433024'; Hash = '08c3b3d2edec30ff57fb3bb513b49b87e3302e5228ef85ecef0593e0172c4158' }
