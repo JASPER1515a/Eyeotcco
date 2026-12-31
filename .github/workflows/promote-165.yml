@@ -25,9 +25,6 @@ on:
 
 permissions:
   contents: read
-concurrency:
-  group: publish-eyeotcco-165
-  cancel-in-progress: false
 jobs:
   verify:
     if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
@@ -48,6 +45,9 @@ jobs:
 
   activate:
     needs: verify
+    concurrency:
+      group: publish-eyeotcco-165
+      cancel-in-progress: false
     if: needs.verify.outputs.ready == 'true' && github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -126,7 +126,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-26
+            runner: macos-15
           - arch: x86_64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
