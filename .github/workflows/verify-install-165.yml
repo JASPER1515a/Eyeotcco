@@ -1,0 +1,117 @@
+name: Verify the public Eyeotcco 1.6.5 installers
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify-install-165.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  BASE: https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.5
+jobs:
+  windows:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'fa955162a3151241de1c510b23f5281ae270dbb5'
+          persist-credentials: false
+      - name: Install from the public MSI alone, check automatic CAB retrieval and installed files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'Public Eyeotcco'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs/Eyeotcco'
+          if (Test-Path -LiteralPath $app) { throw 'Expected a clean machine' }
+          New-Item -Type Directory -Path $work | Out-Null
+          $msi = Join-Path $work 'Eyeotcco-1.6.5-x64.msi'
+          $cab = Join-Path $work 'eyeot165.cab'
+          function FileDigest([string] $path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+          curl.exe -fsSL --retry 3 --proto '=https' --proto-redir '=https' "$env:BASE/Eyeotcco-1.6.5-x64.msi" -o $msi
+          if ($LASTEXITCODE -ne 0 -or (FileDigest $msi) -cne '08c3b3d2edec30ff57fb3bb513b49b87e3302e5228ef85ecef0593e0172c4158' -or (Test-Path $cab)) {
+            throw 'Unexpected installation source'
+          }
+          $log = Join-Path $work 'install.log'
+          $argsMsi = '/i "' + $msi + '" /qn /norestart /L*v "' + $log + '"'
+          $p = Start-Process msiexec.exe -ArgumentList $argsMsi -Wait -PassThru
+          if ($p.ExitCode -notin @(0,3010)) {
+            Get-Content -LiteralPath $log -Tail 30
+            throw "MSI failed with $($p.ExitCode)"
+          }
+          if ((FileDigest $cab) -cne 'a37c09a25495b22f538814a002ab7a485348a6cf1b951e94c7ed893706da905a') { throw 'Installer fetched the wrong cabinet' }
+          $payload = Get-Content -LiteralPath (Join-Path $app '파일검증.json') -Raw -Encoding utf8 | ConvertFrom-Json
+          if ($payload.version -cne 'Beta-1.6.5' -or $payload.product -cne 'Eyeotcco' -or $payload.files.Count -lt 9000) {
+            throw 'Incomplete package'
+          }
+          $prefix = [IO.Path]::GetFullPath($app).TrimEnd('\') + '\'
+          $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($entry in $payload.files) {
+            $file = [IO.Path]::GetFullPath((Join-Path $app $entry.path))
+            if (-not $file.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or -not $paths.Add($file) -or
+                (Get-Item -LiteralPath $file).Length -ne $entry.bytes -or (FileDigest $file) -cne $entry.sha256) {
+              throw "Installed file mismatch $($entry.path)"
+            }
+          }
+          if ($payload.overlaySHA256 -cne '47fd8ababc62bdd3b83bb615c0d8d7b3f6f37d378872f29331ddbae65b7bf72b' -or (FileDigest (Join-Path $app 'app/Eyeotcco.jar')) -cne $payload.overlaySHA256) { throw 'Editor mismatch' }
+          Write-Output "Verified public MSI, downloaded CAB and $($paths.Count) installed files. Editor $($payload.overlaySHA256)"
+  mac:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            sha: '206f3b8402fa71668c86582596e25780e45ab83f6e132076098739a03e295486'
+          - arch: x86_64
+            runner: macos-15-intel
+            sha: '0e193d3a7b510a9cdb09b189375be49919e67975ce908421fc678fadf2f5cce0'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'fa955162a3151241de1c510b23f5281ae270dbb5'
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run the public ZIP with its own native Java runtime
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          ARCHIVE_SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$ARCH" == arm64 ]]; then
+            for feed in latest.txt latest-macos-arm64.txt latest-macos-x86_64.txt; do
+              curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 4096 "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$feed" -o "$feed"
+              cmp "$feed" "packaging/feeds/1.6.4/$feed"
+            done
+            echo "Verified all three public 1.6.4 descriptors"
+          fi
+          curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$BASE/Eyeotcco-1.6.5-macOS-$ARCH.zip" -o app.zip
+          echo "$ARCHIVE_SHA  app.zip" | shasum -a 256 -c -
+          ditto -x -k app.zip extracted
+          bundle="$PWD/extracted/Eyeotcco-1.6.5-macOS/Eyeotcco.app"
+          codesign --verify --strict --deep "$bundle"
+          c="$bundle/Contents"
+          test "$(plutil -extract CFBundleVersion raw "$c/Info.plist")" = 1.6.5
+          lipo "$c/runtime/bin/java" -verify_arch "$ARCH"
+          lipo "$c/MacOS/Eyeotcco" -verify_arch "$ARCH"
+          r="$c/Resources"
+          app="$r/app"
+          cmp "$r/updater/update-public.der" packaging/macos/update-public.der
+          unzip -p "$app/Eyeotcco.jar" eyeotcco/RELEASE.md | cmp - RELEASE.md
+          echo "47fd8ababc62bdd3b83bb615c0d8d7b3f6f37d378872f29331ddbae65b7bf72b  $app/Eyeotcco.jar" | shasum -a 256 -c -
+          cp="$app/Eyeotcco.jar:$app/MabiIcco.jar:$app/lib/flatlaf/*:$app/lib/commons-compress/*"
+          mkdir -p probe/home
+          "$JAVA_HOME/bin/javac" -encoding UTF-8 --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -cp "$cp" -d probe tests/MacRuntimeSmoke.java tests/MacSoundpackSmoke.java tests/LiveSoundpackRegression.java
+          editor=("$c/runtime/bin/java" "@$r/java-options" -Djava.awt.headless=true "-Duser.home=$PWD/probe/home" -cp "probe:$cp")
+          "${editor[@]}" MacRuntimeSmoke
+          "${editor[@]}" MacSoundpackSmoke "$bundle"
+          "${editor[@]}" jp.fourthline.mabiicco.midi.LiveSoundpackRegression
