@@ -1,0 +1,62 @@
+name: Verify and activate Eyeotcco 1.6.5 automatic updates
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/promote-165.yml'
+      - 'packaging/promote_165.py'
+      - 'packaging/feeds/1.6.5/latest*.txt'
+  workflow_dispatch:
+    inputs:
+      win:
+        description: 'Windows public signature only (base64). Never enter a private key.'
+        type: string
+        required: false
+      arm:
+        description: 'Apple Silicon public signature only (base64).'
+        type: string
+        required: false
+      intel:
+        description: 'Intel Mac public signature only (base64).'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+concurrency:
+  group: publish-eyeotcco-165
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      ready: ${{ steps.validate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check pinned packages, installed trust keys and signed manifests
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 packaging/promote_165.py --check
+
+  activate:
+    needs: verify
+    if: needs.verify.outputs.ready == 'true' && github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Verify again, upload public feeds, publish and check all three URLs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 packaging/promote_165.py --publish
