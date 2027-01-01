@@ -10,31 +10,40 @@
 
 ## 설치와 업데이트
 
-[이엇꼬 1.6.5 베타](https://github.com/JASPER1515a/Eyeotcco/releases/tag/v1.6.5)는 Windows와 Mac에서 직접 설치할 수 있습니다. 기존 화면에서 오른쪽 위 **뉴 비주얼**을 눌러 새 편집 화면을 사용해 보세요. 두 화면 모두 노트와 슬러를 더 쉽게 구분할 수 있습니다.
+[이엇꼬 1.6.6 베타](https://github.com/JASPER1515a/Eyeotcco/releases/tag/v1.6.6)는 Windows와 Mac에서 직접 설치할 수 있습니다. 뉴 비주얼에서 트랙 목록이 왼쪽에 있으면 ↑↓로 트랙을, ←→로 파트를 이동합니다.
 
-현재 자동 업데이트 대상 버전은 [최신 정식 릴리스](https://github.com/JASPER1515a/Eyeotcco/releases/latest)에서 확인할 수 있습니다. 1.6.5를 직접 설치하려면 편집 중인 악보를 저장하고 이엇꼬 창을 모두 닫은 뒤 아래 파일을 사용하세요.
+현재 자동 업데이트 대상 버전은 [최신 정식 릴리스](https://github.com/JASPER1515a/Eyeotcco/releases/latest)에서 확인할 수 있습니다. 1.6.6을 직접 설치하려면 편집 중인 악보를 저장하고 이엇꼬 창을 모두 닫은 뒤 아래 파일을 사용하세요.
 
 ### Windows
 
-- [기본 설치 파일](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.5/Eyeotcco-1.6.5-x64.msi)은 설치 중 프로그램과 음원팩이 담긴 데이터 파일(약 585MB)을 내려받아 검증합니다. CAB 파일을 따로 받지 않아도 됩니다.
-- 인터넷 연결이 어려운 PC에서는 [오프라인 설치 파일](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.5/Eyeotcco-1.6.5-Offline-x64.msi)을 사용하세요.
+- [기본 설치 파일](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.6/Eyeotcco-1.6.6-x64.msi)은 설치 중 프로그램과 음원팩이 담긴 데이터 파일(약 585MB)을 내려받아 검증합니다. CAB 파일을 따로 받지 않아도 됩니다.
+- 인터넷 연결이 어려운 PC에서는 [오프라인 설치 파일](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.6/Eyeotcco-1.6.6-Offline-x64.msi)을 사용하세요.
 
 ### macOS
 
-[Apple Silicon (M 시리즈)](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.5/Eyeotcco-1.6.5-macOS-arm64.zip) · [Intel Mac](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.5/Eyeotcco-1.6.5-macOS-x86_64.zip) · [공용 ZIP (Java 17 필요)](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.5/Eyeotcco-1.6.5-macOS.zip)
+[Apple Silicon (M 시리즈)](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.6/Eyeotcco-1.6.6-macOS-arm64.zip) · [Intel Mac](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.6/Eyeotcco-1.6.6-macOS-x86_64.zip) · [공용 ZIP (Java 17 필요)](https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.6/Eyeotcco-1.6.6-macOS.zip)
 
 - Apple Silicon용과 Intel용에는 Java 17이 포함됩니다. Mac에 맞는 ZIP의 압축을 풀고 `Eyeotcco.app`을 응용 프로그램 폴더로 옮겨 주세요.
 - 1.5.2~1.5.4 사용자는 이번에 한 번 위의 ZIP으로 앱을 직접 교체해 주세요. [Mac 설치 안내 · English · 日本語](packaging/macos/README.md)
 
 ### 미리듣기 음원
 
-Windows와 Mac용 1.6.5에는 소리소문 스튜디오 음원팩과 PC판 `마비노기`용 스피릿 음원팩이 들어 있습니다. 첫 실행 때 `소리소문 + 스피릿 음원팩` 또는 `기존 음원팩`을 선택하면 다음 실행에도 그대로 사용합니다. 현재 설정에 시험판에서 선택한 기록이 있으면 다시 묻지 않습니다. 이전 시험판의 음원 설정이 남아 있다면 새로 설치할 때도 ‘기존 음원팩’을 선택해 이어서 사용할 수 있습니다. 하단의 `PC판 마비노기 악보 편집`을 켜면 스피릿 음원으로 악보를 미리 들을 수 있습니다. 해제하면 선택한 모바일 음원으로 돌아갑니다. 악보의 노트와 악기 번호는 그대로 유지됩니다.
+Windows와 Mac용 1.6.6에는 소리소문 스튜디오 음원팩과 PC판 `마비노기`용 스피릿 음원팩이 들어 있습니다. 첫 실행 때 `소리소문 + 스피릿 음원팩` 또는 `기존 음원팩`을 선택하면 다음 실행에도 그대로 사용합니다. 현재 설정에 시험판에서 선택한 기록이 있으면 다시 묻지 않습니다. 이전 시험판의 음원 설정이 남아 있다면 새로 설치할 때도 ‘기존 음원팩’을 선택해 이어서 사용할 수 있습니다. 하단의 `PC판 마비노기 악보 편집`을 켜면 스피릿 음원으로 악보를 미리 들을 수 있습니다. 해제하면 선택한 모바일 음원으로 돌아갑니다. 악보의 노트와 악기 번호는 그대로 유지됩니다.
 
 **없는별 사운드팩**은 독립 프로젝트로도 배포됩니다. 팩의 압축을 풀고 운영체제에 맞는 설치 파일을 실행한 뒤 이엇꼬를 다시 여세요. 직접 지정한 DLS도 계속 사용할 수 있습니다.
 
 Windows에서 1.5.2 설치판을 업그레이드하면 기존에 동봉된 팩을 사용자 음원 폴더로 옮깁니다. Mac에서 1.5.2 앱을 교체할 때는 독립 팩을 먼저 설치해 주세요. 이미 앱을 교체한 경우에도 팩을 설치하고 이엇꼬를 다시 열면 됩니다.
 
 이엇꼬는 시스템 표시 언어에 따라 한국어·영어·일본어로 열립니다. 다른 시스템 언어에서는 영어로 시작합니다. **설정 → 언어**에서 직접 바꾸거나 시스템 언어로 되돌린 뒤 편집기를 다시 열어 주세요.
+
+## 이엇꼬 1.6.6 베타
+
+- 구간 반복 중 악기를 바꿔도 선택 범위가 유지됩니다. 노트의 세기는 다음 연주부터 반영됩니다.
+- 구간 반복 중 트랙 속성(Alt+Enter)을 열면 볼륨을 들으면서 조절할 수 있습니다. 확인을 누르면 저장되고 취소하면 원래 볼륨으로 돌아갑니다.
+- 뉴 비주얼에서 왼쪽 트랙 목록이 보이면 ↑↓로 트랙을, ←→로 멜로디와 화음 등 파트를 이동합니다. 트랙이 하단 탭에 표시되면 기존처럼 ←→로 트랙을, ↑↓로 파트를 이동합니다. 단축키 도움말도 화면 배치에 맞춰 바뀝니다.
+- 방향키로 선택한 파트가 화면 밖에 있으면 해당 카드가 보이도록 하단 패널이 자동으로 스크롤됩니다.
+- 다크 모드에서 팔레트를 열거나 적용해도 현재 테마를 유지합니다. 색상은 팔레트 창 안에서 미리 볼 수 있으며, 저장한 색은 화이트 모드에서 사용합니다.
+- 테마를 바꿔도 편집 중인 MML 악보와 선택한 트랙이 유지됩니다. 파일 선택 창을 미리 만들거나 트랙 배치를 반복해서 계산하던 작업을 줄였습니다. Windows 시스템 테마에서 돌아올 때 발생하던 드롭다운 테두리 오류도 수정했습니다.
 
 ## 이엇꼬 1.6.5 베타
 
