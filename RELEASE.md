@@ -7,7 +7,7 @@
 - 뉴 비주얼에서 왼쪽 트랙 목록이 보이면 ↑↓로 트랙을, ←→로 멜로디와 화음 등 파트를 이동합니다. 트랙이 하단 탭에 표시되면 기존처럼 ←→로 트랙을, ↑↓로 파트를 이동합니다. 단축키 도움말도 화면 배치에 맞춰 바뀝니다.
 - 방향키로 선택한 파트가 화면 밖에 있으면 해당 카드가 보이도록 하단 패널이 자동으로 스크롤됩니다.
 - 다크 모드에서 팔레트를 열거나 적용해도 현재 테마를 유지합니다. 색상은 팔레트 창 안에서 미리 볼 수 있으며, 저장한 색은 화이트 모드에서 사용합니다.
-- 테마를 바꿀 때 파일 선택 창을 미리 만들거나 트랙 배치를 반복해서 계산하던 작업을 줄였습니다. Windows 시스템 테마에서 돌아올 때 발생하던 드롭다운 테두리 오류도 수정했습니다.
+- 테마를 바꿔도 편집 중인 MML 악보와 선택한 트랙이 유지됩니다. 파일 선택 창을 미리 만들거나 트랙 배치를 반복해서 계산하던 작업을 줄였습니다. Windows 시스템 테마에서 돌아올 때 발생하던 드롭다운 테두리 오류도 수정했습니다.
 
 ## 日本語
 
@@ -16,7 +16,7 @@ Eyeotcco 1.6.6 ベータ
 - トラック一覧が左にあるときは、↑↓でトラックを、←→でメロディーや和音などのパートを選択できます。トラックが下のタブに並ぶときは従来どおり、←→でトラックを、↑↓でパートを選択します。ショートカット一覧も表示に合わせて切り替わります。
 - 選択したパートのカードが画面外にある場合、下部のパネルが自動でスクロールします。
 - ダークテーマのままパレットを開いて配色を保存できます。プレビューはパレット内で表示され、保存した配色はライトテーマで使われます。
-- テーマの切り替え時にファイル選択画面の作成やトラックの再配置を減らしました。Windows のシステムテーマから戻る際のドロップダウンの枠線エラーも修正しました。
+- テーマを変更しても編集中の MML 楽譜と選択中のトラックが維持されます。切り替え時にファイル選択画面の作成やトラックの再配置を減らしました。Windows のシステムテーマから戻る際のドロップダウンの枠線エラーも修正しました。
 
 ## English
 
@@ -25,4 +25,4 @@ Eyeotcco 1.6.6 Beta
 - With the track list on the left, use ↑↓ to switch tracks and ←→ to switch parts. With track tabs at the bottom, use ←→ for tracks and ↑↓ for parts as before. Shortcut help follows the current layout.
 - The lower panel scrolls to reveal a part card when you select it with the arrow keys.
 - Opening or saving the palette keeps the current theme. Preview colors in the palette window and use the saved colors in the light theme.
-- Theme changes now avoid unnecessary file dialog creation and repeated track layout calculations. Fixed a dropdown border error when returning from the Windows system theme.
+- Switching themes keeps your MML score open and the same track selected. Theme changes now avoid unnecessary file dialog creation and repeated track layout calculations. Fixed a dropdown border error when returning from the Windows system theme.
