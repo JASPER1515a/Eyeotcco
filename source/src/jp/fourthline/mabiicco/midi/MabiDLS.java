@@ -198,6 +198,44 @@ public final class MabiDLS {
 		}
 	}
 
+	/** Apply a live instrument or velocity edit without releasing the armed interval. */
+	public synchronized void refreshRangeMix(MMLScore score, java.util.function.BooleanSupplier current) {
+		RangePlayback previous = rangeLoop;
+		if (previous == null || previewScore != score || !current.getAsBoolean()
+				|| !sequencer.isRunning() || (wavout != null && wavout.isRec())) return;
+		loadRequiredInstruments(score);
+		if (!current.getAsBoolean()) return;
+		try {
+			// Prepare while the old loop continues. Most edits need no transport change.
+			var range = new RangePlayback(previous.start, previous.end, sequencer.getTickPosition());
+			Sequence plan = buildPreviewTracks(score, range.cursor, range);
+			int tempo = score.getTempoOnTick(range.start);
+			Sequence updated = range.clip(plan, tempo);
+			if (!current.getAsBoolean() || !sequencer.isRunning()) return;
+			if (RangePlayback.updateMessages(sequencer.getSequence(), updated)) {
+				updateMidiControl(score);
+				return;
+			}
+			// Different playable parts, transposition, tied voices or V0 can change the
+			// event schedule. Reclip at the current cursor, including held notes.
+			range = new RangePlayback(previous.start, previous.end, sequencer.getTickPosition());
+			updated = range.clip(plan, tempo);
+			if (!current.getAsBoolean() || !sequencer.isRunning()) return;
+			sequencer.stop();
+			sequencer.setSequence(updated);
+			sequencer.setLoopStartPoint(range.start);
+			sequencer.setLoopEndPoint(-1);
+			sequencer.setLoopCount(Sequencer.LOOP_CONTINUOUSLY);
+			rangeLoop = range;
+			updateMidiControl(score);
+			sequencer.setTickPosition(range.cursor);
+			sequencer.setTempoInBPM(score.getTempoOnTick(range.cursor));
+			sequencer.start();
+		} catch (InvalidMidiDataException ex) {
+			throw new IllegalStateException(ex);
+		}
+	}
+
 	public IWavoutState getWavout() {
 		return wavout;
 	}
@@ -904,6 +942,11 @@ public final class MabiDLS {
 	}
 
 	private Sequence createSequenceOnSepChannel(MMLScore score, long resumeTick, RangePlayback range) throws InvalidMidiDataException {
+		Sequence result = buildPreviewTracks(score, resumeTick, range);
+		return range == null ? result : range.clip(result, score.getTempoOnTick(range.start));
+	}
+
+	private Sequence buildPreviewTracks(MMLScore score, long resumeTick, RangePlayback range) throws InvalidMidiDataException {
 		Sequence sequence = new Sequence(Sequence.PPQ, MMLTickTable.TPQN);
 		int totalTick = score.getTotalTickLength();
 		Track track = sequence.createTrack();
@@ -954,7 +997,7 @@ public final class MabiDLS {
 			trackIndex++;
 		}
 
-		return range == null ? sequence : range.clip(sequence, score.getTempoOnTick(range.start));
+		return sequence;
 	}
 
 	/**

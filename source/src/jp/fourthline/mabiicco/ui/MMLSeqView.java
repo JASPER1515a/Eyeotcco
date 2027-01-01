@@ -751,7 +751,8 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 			view.updateMuteButton();
 			int program = getActivePartProgram();
 
-			editor.reset();
+			if (MabiDLS.getInstance().isRangeLoopActive()) editor.refreshRangeSelection();
+			else editor.reset();
 
 			InstClass inst = MabiDLS.getInstance().getInstByProgram(program);
 			pianoRollView.setRelativeInst(inst);
@@ -937,7 +938,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		}
 
 		refreshRail();
-		MabiDLS.getInstance().updateMidiControl(mmlScore);
+		if (!refreshPlayingRange()) MabiDLS.getInstance().updateMidiControl(mmlScore);
 		undoEdit.saveState();
 		panel.repaint();
 	}
@@ -949,15 +950,18 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		track.setProgram(program);
 		track.setSongProgram(songProgram);
 
-		updateSelectedTrackAndMMLPart();
+		if (trackIndex == getActiveTrackIndex()) {
+			editor.refreshRangeSelection();
+			refreshCurrentInstrumentView();
+		}
 		if (MMLTrack.percussionMotionFix.apply(oldProgram) != MMLTrack.percussionMotionFix.apply(program)) {
 			// 打楽器モーション補正の値が変わる場合はMML再生成する.
 			generateActiveTrack();
 		} else {
 			undoEdit.saveState();
+			refreshPlayingRange();
 		}
-
-		updateProgramSelect();
+		if (!MabiDLS.getInstance().isRangeLoopActive()) updateProgramSelect();
 	}
 
 	@Override
@@ -1367,6 +1371,37 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		}
 
 		return 0;
+	}
+
+	private final java.util.concurrent.atomic.AtomicLong mixRequest = new java.util.concurrent.atomic.AtomicLong();
+
+	/** Coalesce quick edits. A queued mix change must never resume a paused or replaced preview. */
+	private boolean refreshPlayingRange() {
+		var dls = MabiDLS.getInstance();
+		if (!dls.isRangeLoopActive()) return false;
+		long playback = playbackRequest.get();
+		long mix = mixRequest.incrementAndGet();
+		var score = mmlScore;
+		MabiIccoExecutor.getInstance().submit(() -> {
+			if (mix != mixRequest.get() || playback != playbackRequest.get()) return;
+			try {
+				dls.refreshRangeMix(score, () -> mix == mixRequest.get() && playback == playbackRequest.get());
+			} catch (RuntimeException failure) {
+				EventQueue.invokeLater(() -> {
+					if (mix == mixRequest.get() && playback == playbackRequest.get()) {
+						JOptionPane.showMessageDialog(parentFrame, failure.getMessage());
+					}
+				});
+			}
+		});
+		return true;
+	}
+
+	public void commitTrackVolume(MMLTrack track, int volume) {
+		if (track != getSelectedTrack() || volume == track.getVolume()) return;
+		track.setVolume(volume);
+		MabiDLS.getInstance().setTrackVolume(getActiveTrackIndex(), volume);
+		undoEdit.saveState();
 	}
 
 	private void updateProgramSelect() {

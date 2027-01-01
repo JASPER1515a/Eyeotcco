@@ -134,6 +134,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	private PlayStateComponent<JMenuItem> removeRestsBetweenNotesMenu = null;
 	private PlayStateComponent<JMenuItem> octUpMenu = null;
 	private PlayStateComponent<JMenuItem> octDownMenu = null;
+	private PlayStateComponent<JMenuItem> trackPropertyMenu;
 	private PlayStateComponent<JMenuItem> velocityUpMenu = null;
 	private PlayStateComponent<JMenuItem> velocityDownMenu = null;
 	private PlayStateComponent<JMenuItem> xExportMenu = null;
@@ -460,7 +461,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		noplayFunctions.add(new PlayStateComponent<>(bassInput));
 		trackMenu.add(new JSeparator());
 
-		createMenuItem(trackMenu, "menu.trackProperty", ActionDispatcher.TRACK_PROPERTY, true,
+		trackPropertyMenu = createMenuItem(trackMenu, "menu.trackProperty", ActionDispatcher.TRACK_PROPERTY, true,
 				KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.ALT_DOWN_MASK));
 		createMenuItem(trackMenu, "edit.tracks.view", ActionDispatcher.TRACKS_VIEW, false);
 
@@ -1200,6 +1201,12 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	/**
 	 * 再生中に無効化されている機能を有効にする。
 	 */
+	public void enableRangeMixItems() {
+		trackPropertyMenu.setNoplay(true);
+		velocityUpMenu.setNoplay(true);
+		velocityDownMenu.setNoplay(true);
+	}
+
 	public void enableNoplayItems() {
 		for (PlayStateComponent<?> component : noplayFunctions) {
 			component.setNoplay(true);

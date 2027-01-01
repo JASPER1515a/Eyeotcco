@@ -696,6 +696,24 @@ public final class MMLEditor implements MouseInputListener, IEditState, IEditCon
 		int right = Math.max(left + 1, Math.max(altRangeAnchor.x, point.x));
 		rangeStart = (int) pianoRollView.convertXtoTick(left);
 		rangeEnd = Math.max(rangeStart + 1, (int) pianoRollView.convertXtoTick(right));
+		bindSelectionRange();
+	}
+
+	/** Preserve the absolute selection when a new instrument changes the available parts. */
+	public void refreshRangeSelection() {
+		if (rangePart == null || mmlManager.getActiveMMLPart() == null) {
+			reset();
+			return;
+		}
+		if (rangePart == mmlManager.getActiveMMLPart()) return;
+		popupTargetNote = null;
+		altRangeAnchor = null;
+		rangeDragging = false;
+		bindSelectionRange();
+		if (editObserver != null) editObserver.notifyUpdateEditState();
+	}
+
+	private void bindSelectionRange() {
 		rangePart = mmlManager.getActiveMMLPart();
 		selectedNote.clear();
 		if (rangePart != null) {

@@ -782,6 +782,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		mainFrame.updateLoop(false);
 		setLoopingRange(range);
 		mainFrame.disableNoplayItems();
+		mainFrame.enableRangeMixItems();
 		mmlSeqView.startSequence(range, false);
 	}
 
@@ -806,6 +807,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		} else {
 			checkPausedRange();
 			mainFrame.disableNoplayItems();
+			if (loopingRange != null) mainFrame.enableRangeMixItems();
 			mmlSeqView.startSequence(loopingRange, true);
 		}
 	}

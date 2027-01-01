@@ -199,7 +199,7 @@ final class TrackRail extends JPanel {
                         muteDown = i;
                     } else {
                         tabs.setSelectedIndex(i);
-                        if (e.getClickCount() == 2 && !playing()) seq.editTrackPropertyAction();
+                        if (e.getClickCount() == 2 && (!playing() || MabiDLS.getInstance().isRangeLoopActive())) seq.editTrackPropertyAction();
                         else if (!playing()) pressed = i;
                     }
                     repaint();

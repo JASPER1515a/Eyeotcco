@@ -25,6 +25,17 @@ public final class ExtendMessage extends ShortMessage {
 	static public boolean debug = false;
 
 	private final int channel;
+	// The sequencer owns the event and its timestamp. Never mutate either from the UI thread.
+	private volatile ExtendMessage liveValue;
+
+	void setLiveValue(ExtendMessage value) {
+		liveValue = value;
+	}
+
+	private ExtendMessage current() {
+		var value = liveValue;
+		return value == null ? this : value;
+	}
 
 	public ExtendMessage(int command, int channel, int data1, int data2) throws InvalidMidiDataException {
 		super(command, channel & 0xf, data1, data2);
@@ -149,7 +160,9 @@ public final class ExtendMessage extends ShortMessage {
 				attack.play(this, timeStamp);
 				return;
 			}
-			if ((message instanceof ExtendMessage e)) {
+			if (message instanceof ExtendMessage original) {
+				ExtendMessage e = original.current();
+				message = e;
 				int cmd = e.getCommand();
 				int ch = e.getChannel();
 				if (ch < 0 || ch >= cache.length) return;

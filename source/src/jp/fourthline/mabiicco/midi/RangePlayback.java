@@ -45,6 +45,35 @@ final class RangePlayback {
         return result;
     }
 
+    /**
+     * For a mix edit with the same attacks and releases, keep the clock and all sounding
+     * notes. Only the payloads of future messages change. Validate the entire schedule
+     * first so changing to a different part layout never leaves a partially edited loop.
+     */
+    static boolean updateMessages(Sequence playing, Sequence updated) {
+        Track[] before = playing.getTracks(), after = updated.getTracks();
+        if (before.length != after.length || before.length < 2) return false;
+        var changes = new java.util.IdentityHashMap<ExtendMessage, ExtendMessage>();
+        // Track zero is the tempo map. Track one restores notes once on the initial seek.
+        for (int i = 0; i < before.length; i++) {
+            if (i == 1) continue;
+            if (before[i].size() != after[i].size()) return false;
+            for (int j = 0; j < before[i].size(); j++) {
+                MidiEvent a = before[i].get(j), b = after[i].get(j);
+                if (a.getTick() != b.getTick()) return false;
+                if (a.getMessage() instanceof ExtendMessage from && b.getMessage() instanceof ExtendMessage to) {
+                    if (from.getChannel() != to.getChannel() || from.getCommand() != to.getCommand()
+                            || from.getData1() != to.getData1()) return false;
+                    changes.put(from, from.getData2() == to.getData2() ? null : to);
+                } else if (!java.util.Arrays.equals(a.getMessage().getMessage(), b.getMessage().getMessage())) {
+                    return false;
+                }
+            }
+        }
+        changes.forEach(ExtendMessage::setLiveValue);
+        return true;
+    }
+
     private void clipPart(Track source, Track result, List<ShortMessage> pending) {
         // MIDI channels include extended, tied and recorded voices. A part
         // contains only one connected chain at a time, with its own controls.

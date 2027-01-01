@@ -24,6 +24,8 @@ import javax.swing.UIManager;
 
 import jp.fourthline.mabiicco.AppResource;
 import jp.fourthline.mabiicco.ui.IMMLManager;
+import jp.fourthline.mabiicco.ui.MMLSeqView;
+import jp.fourthline.mabiicco.midi.MabiDLS;
 import jp.fourthline.mabiicco.ui.UIUtils;
 import jp.fourthline.mabiicco.ui.editor.NumberSpinner;
 import jp.fourthline.mmlTools.MMLExceptionList;
@@ -55,6 +57,7 @@ public final class TrackPropertyPanel extends JPanel {
 
 	private final MMLTrack track;
 	private final MMLTrack sandTrack;
+	private final int liveTrack;
 
 	private final Dimension prefSize = new Dimension(350, 370);
 
@@ -65,11 +68,45 @@ public final class TrackPropertyPanel extends JPanel {
 		super();
 		int commonStartOffset = track.getCommonStartOffset();
 		this.track = track;
-		this.sandTrack = track.clone();
 		this.mmlManager = mmlManager;
+		var dls = MabiDLS.getInstance();
+		liveTrack = dls.isRangeLoopActive() && mmlManager instanceof MMLSeqView seq
+				&& seq.getSelectedTrack() == track ? seq.getActiveTrackIndex() : -1;
+		if (liveTrack >= 0) {
+			// Timing and score structure remain locked while previewing.
+			sandTrack = null;
+			instOption = songOption = null;
+			initializeLiveVolume();
+			return;
+		}
+		this.sandTrack = track.clone();
 		this.instOption = new MMLOutputOptions(0, t -> this.sandTrack.setStartDelta(t - commonStartOffset), t -> this.sandTrack.setAttackDelayCorrect(t));
 		this.songOption = new MMLOutputOptions(3, t -> this.sandTrack.setStartSongDelta(t - commonStartOffset), t -> this.sandTrack.setAttackSongDelayCorrect(t));
 		initialize();
+	}
+
+	private void initializeLiveVolume() {
+		setLayout(new java.awt.BorderLayout(10, 10));
+		String caption = AppResource.appText("track_property.volume");
+		JLabel name = new JLabel(caption);
+		volumeSpinner.setValue(track.getVolume());
+		var slider = new JSlider(0, 127, track.getVolume());
+		slider.getAccessibleContext().setAccessibleName(caption);
+		name.setLabelFor(volumeSpinner);
+		slider.addChangeListener(e -> volumeSpinner.setValue(slider.getValue()));
+		volumeSpinner.addChangeListener(e -> {
+			int value = (Integer) volumeSpinner.getValue();
+			slider.setValue(value);
+			MabiDLS.getInstance().setTrackVolume(liveTrack, value);
+		});
+		var reset = new JButton(text("Reset", "초기화", "リセット"));
+		reset.addActionListener(e -> volumeSpinner.setValue(MMLTrack.INITIAL_VOLUME));
+		var row = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEADING, 6, 0));
+		row.add(name);
+		row.add(volumeSpinner);
+		row.add(reset);
+		add(row, java.awt.BorderLayout.NORTH);
+		add(slider, java.awt.BorderLayout.CENTER);
 	}
 
 	private void initialize() {
@@ -146,10 +183,14 @@ public final class TrackPropertyPanel extends JPanel {
 
 	@Override
 	public Dimension getPreferredSize() {
-		return prefSize;
+		return liveTrack >= 0 ? super.getPreferredSize() : prefSize;
 	}
 
 	private void applyProperty() {
+		if (liveTrack >= 0) {
+			((MMLSeqView) mmlManager).commitTrackVolume(track, (Integer) volumeSpinner.getValue());
+			return;
+		}
 		int commonStartOffset = track.getCommonStartOffset();
 		track.setTrackName( trackNameField.getText() );
 		track.setPanpot( panpotSlider.getValue() );
@@ -171,6 +212,7 @@ public final class TrackPropertyPanel extends JPanel {
 
 	public List<String> getLabelText() {
 		List<String> list = new ArrayList<>();
+		if (liveTrack >= 0) return list;
 		List.of(instOption, songOption).forEach(t -> {
 			list.add(t.startOffsetText.getText());
 			list.add(t.attackDelayCorrectText.getText());
@@ -178,7 +220,26 @@ public final class TrackPropertyPanel extends JPanel {
 		return list;
 	}
 
+	private void restoreLiveVolume() {
+		if (liveTrack >= 0) MabiDLS.getInstance().setTrackVolume(liveTrack, track.getVolume());
+	}
+
 	public void showDialog(Frame parentFrame) {
+		if (liveTrack >= 0) {
+			try {
+				String title = text("Loop volume", "구간 반복 중 볼륨", "ループ中の音量") + " · " + (liveTrack + 1) + " " + track.getTrackName();
+				if (JOptionPane.showConfirmDialog(parentFrame, this, title,
+						JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+					volumeSpinner.commitEdit();
+					applyProperty();
+				}
+			} catch (java.text.ParseException ex) {
+				java.awt.Toolkit.getDefaultToolkit().beep();
+			} finally {
+				restoreLiveVolume();
+			}
+			return;
+		}
 		int status = JOptionPane.showConfirmDialog(parentFrame,
 				this,
 				AppResource.appText("track_property"),

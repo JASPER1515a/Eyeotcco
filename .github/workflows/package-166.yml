@@ -61,6 +61,10 @@ jobs:
           sections = Path("RELEASE.md").read_text("utf-8").split("\n## ")[1:]
           if len(sections) != 3 or any("1.6.6" not in section or "MML" not in section for section in sections):
               raise SystemExit("Check the version and MML editor notes in all three languages")
+          prior = Path("packaging/feeds/1.6.5")
+          if (hashlib.sha256((prior / "SHA256SUMS.txt").read_bytes()).hexdigest()
+                  != "92b6f8dc76d8714d2a30a1cb0158a5d5eb77f48311a085bdf5bcfab9fb48975e"):
+              raise SystemExit("Unexpected 1.6.5 release checksums")
           if Path("RELEASE.md").read_bytes() != subprocess.check_output(["git", "show", sha + ":RELEASE.md"]):
               raise SystemExit("Release notes do not match Git")
 
