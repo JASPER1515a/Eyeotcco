@@ -39,14 +39,15 @@ final class PalettePanel extends JPanel {
     private final JButton cancel = new JButton(text("Cancel", "취소", "キャンセル"));
     private final Swatch[] schemes = new Swatch[VisualStyle.PRESETS.size()];
     private final Swatch[][] samples = new Swatch[3][];
-    private final Consumer<Palette> preview;
+    private final JPanel preview = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 7));
+    private final JLabel selection = new JLabel(titles[0], SwingConstants.CENTER);
+    private final JLabel button = new JLabel(titles[1], SwingConstants.CENTER);
     private Palette palette;
     private boolean syncing;
     private boolean closed;
 
-    PalettePanel(Palette initial, Consumer<Palette> preview) {
+    PalettePanel(Palette initial) {
         super(new BorderLayout(0, 18));
-        this.preview = preview;
         palette = initial;
         setName(PREFIX + "editor");
         setBorder(BorderFactory.createEmptyBorder(20, 22, 16, 22));
@@ -72,7 +73,21 @@ final class PalettePanel extends JPanel {
         for (int i = 0; i < hex.length; i++) addRow(rows, i);
         editor.add(rows);
         hint.setFont(hint.getFont().deriveFont(12f));
-        editor.add(hint, BorderLayout.SOUTH);
+        // Preview only local controls. Do not touch UIManager or the score while editing.
+        preview.setName(PREFIX + "preview");
+        preview.setBorder(BorderFactory.createLineBorder(StudioButton.color("divider")));
+        var caption = new JLabel(text("Light preview", "화이트 모드 미리보기", "ライトのプレビュー"));
+        caption.setForeground(new Color(0x263139));
+        preview.add(caption);
+        for (var sample : new JLabel[]{selection, button}) {
+            sample.setOpaque(true);
+            sample.setBorder(BorderFactory.createEmptyBorder(4, 14, 4, 14));
+            preview.add(sample);
+        }
+        var info = new JPanel(new BorderLayout(0, 8));
+        info.add(hint, BorderLayout.NORTH);
+        info.add(preview);
+        editor.add(info, BorderLayout.SOUTH);
         add(editor);
 
         var reset = new JButton(text("Restore defaults", "기본값 복원", "標準に戻す"));
@@ -200,7 +215,6 @@ final class PalettePanel extends JPanel {
     }
 
     private void choose(Palette value, int changedRole) {
-        boolean changed = !value.equals(palette);
         palette = value;
         int active = VisualStyle.PRESETS.indexOf(value);
         syncing = true;
@@ -218,12 +232,11 @@ final class PalettePanel extends JPanel {
                 wheels[i].setSelected(custom);
                 if (changedRole < 0 || changedRole == i) hex[i].setText(code(color));
             }
-            if (changed) {
-                preview.accept(value);
-                // The dialog is a separate window. Refresh its controls without replacing any
-                // documents or transferring focus away from a partially edited color field.
-                SwingUtilities.updateComponentTreeUI(this);
-            }
+            preview.setBackground(value.background());
+            selection.setBackground(value.selection());
+            selection.setForeground(VisualStyle.foreground(value.selection()));
+            button.setBackground(value.button());
+            button.setForeground(VisualStyle.foreground(value.button()));
         } finally {
             syncing = false;
         }
@@ -232,9 +245,8 @@ final class PalettePanel extends JPanel {
         repaint();
     }
 
-    static void open(Component owner, Consumer<Palette> preview, Consumer<Palette> save) {
-        Palette initial = VisualStyle.current();
-        var panel = new PalettePanel(initial, preview);
+    static void open(Component owner, Consumer<Palette> save) {
+        var panel = new PalettePanel(VisualStyle.current());
         Window window = owner == null ? null : owner instanceof Window w ? w : SwingUtilities.getWindowAncestor(owner);
         var dialog = new JDialog(window, text("Light palette", "화이트 팔레트", "ライトの配色"), Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
@@ -256,7 +268,6 @@ final class PalettePanel extends JPanel {
         dialog.setVisible(true);
         panel.closed = true;
         if (accepted[0]) save.accept(panel.palette);
-        else if (!panel.palette.equals(initial)) preview.accept(initial);
     }
 
     /** The same control paints a preset, an individual sample, or a hue chooser. */
@@ -300,7 +311,7 @@ final class PalettePanel extends JPanel {
                     g.fillRoundRect(12, 14, w/2, 9, 5, 5);
                     g.setColor(preset.button());
                     g.fillRoundRect(w/2-4, 27, w/2-8, 9, 5, 5);
-                    g.setColor(isSelected() ? preset.selection() : ink);
+                    g.setColor(isSelected() ? StudioButton.color("accentInk") : ink);
                     if (isSelected()) {
                         g.setStroke(new BasicStroke(2));
                         g.drawRoundRect(1, 1, w-2, 48, 17, 17);

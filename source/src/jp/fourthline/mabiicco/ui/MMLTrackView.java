@@ -175,8 +175,8 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 		gridBagLayout.rowWeights = new double[]{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, Double.MIN_VALUE};
 		mmlTextPanel.setLayout(gridBagLayout);
 
-		comboBox = new JComboBox<>( MabiDLS.getInstance().getEditorInstByInstType(InstType.MAIN_INST_LIST) );
-		songComboBox = new JComboBox<>( MabiDLS.getInstance().getEditorInstByInstType(InstType.SUB_INST_LIST) );
+		comboBox = new MainFrame.EditorComboBox<>( MabiDLS.getInstance().getEditorInstByInstType(InstType.MAIN_INST_LIST) );
+		songComboBox = new MainFrame.EditorComboBox<>( MabiDLS.getInstance().getEditorInstByInstType(InstType.SUB_INST_LIST) );
 		songComboBox.addItem(noUseSongEx);
 		songComboBox.addItem(excludeSongPart);
 		songComboBox.setSelectedItem(noUseSongEx);
@@ -485,12 +485,26 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 		}
 	}
 
-	/** Apply the track area settings immediately to existing tabs. */
-	public static void refreshLayoutPreferences() {
+	// The frame traversal already refreshed every attached tab. Update retired
+	// tabs only if they are reused, rather than repainting a previous score.
+	private boolean themePending;
+
+	static void refreshDetachedThemes() {
 		for (var view : instanceList.values()) {
-			if (view.getParent()==null) SwingUtilities.updateComponentTreeUI(view);
-			view.applyLayoutPreferences();
+			if (view.getParent() == null) view.themePending = true;
 		}
+	}
+
+	/** Recalculate each tab container once, after all of its tracks are ready. */
+	public static void refreshLayoutPreferences() {
+		var sequences = new java.util.LinkedHashSet<MMLSeqView>();
+		for (var view : instanceList.values()) {
+			if (view.getParent() == null) SwingUtilities.updateComponentTreeUI(view);
+			view.themePending = false;
+			view.applyLayoutPreferences();
+			if (view.mmlManager instanceof MMLSeqView seq) sequences.add(seq);
+		}
+		sequences.forEach(MMLSeqView::refreshTrackPanelLayout);
 	}
 
 	private void changePcEditing() {
@@ -596,7 +610,6 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 		invalidateMobileCounts();
 		partStrip.invalidate(); compactCards.invalidate(); compactContent.invalidate(); northPanel.invalidate(); invalidate();
 		revalidate(); repaint();
-		if (mmlManager instanceof MMLSeqView seq) seq.refreshTrackPanelLayout();
 	}
 
 	/** Reparent existing controls; keep their models, listeners, instrument and part selection. */
@@ -934,6 +947,10 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 		MMLTrackView view;
 		if (instanceList.containsKey(trackIndex)) {
 			view = instanceList.get(trackIndex);
+			if (view.themePending) {
+				SwingUtilities.updateComponentTreeUI(view);
+				view.themePending = false;
+			}
 		} else {
 			view = new MMLTrackView(trackIndex, actionListener);
 			instanceList.put(trackIndex, view);
@@ -1109,27 +1126,18 @@ public final class MMLTrackView extends JPanel implements ActionListener {
 	}
 
 	public void switchMMLPart(boolean toNext) {
-		int partIndex = 0;
+		int part = getSelectedMMLPartIndex();
+		int step = toNext ? 1 : -1;
 		for (int i = 0; i < partButton.length; i++) {
-			if (partButton[i].isSelected()) {
-				partIndex = i;
-				break;
+			part = Math.floorMod(part + step, partButton.length);
+			if (!partButton[part].isEnabled()) continue;
+			partButton[part].setSelected(true);
+			var card = summaryCards[part];
+			if (compactMode && partsVisible && card.isVisible()) {
+				card.scrollRectToVisible(new java.awt.Rectangle(0, 0, card.getWidth(), card.getHeight()));
 			}
+			return;
 		}
-		do {
-			if (toNext) {
-				partIndex++;
-				if (partIndex >= partButton.length) {
-					partIndex = 0;
-				}
-			} else {
-				partIndex--;
-				if (partIndex < 0) {
-					partIndex = partButton.length - 1;
-				}
-			}
-		} while (!partButton[partIndex].isEnabled());
-		partButton[partIndex].setSelected(true);
 	}
 
 	@Override

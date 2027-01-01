@@ -183,10 +183,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	private final FileFilter txtFilter = new FileNameExtensionFilter(AppResource.appText("file.txt"), "txt");
 
 	private JFileChooser openFileChooser;
-	private JFileChooser saveFileChooser;
-	private JFileChooser exportFileChooser;
-	private JFileChooser wavoutFileChooser;
-	private JFileChooser txtFileChooser;
+	private final HashMap<FileFilter, JFileChooser> saveChoosers = new HashMap<>();
 
 	// laf変更時に更新が必要なもののリスト
 	private final List<Component> updateUIComponents = new ArrayList<>();
@@ -216,7 +213,6 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	private CompletableFuture<Void> initRun;
 	private ActionDispatcher() {
 		initRun = CompletableFuture.runAsync(() -> {
-			initializeFileChooser();
 			initializeActionMap();
 			MabiDLS.getInstance().addTrackEndNotifier(() -> java.awt.EventQueue.invokeLater(() -> {
 				if (mmlSeqView != null && !MabiDLS.getInstance().getSequencer().isRunning()) stopAction();
@@ -258,27 +254,22 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 		for (Component c : List.copyOf(updateUIComponents)) {
 			if (c != mainFrame) SwingUtilities.updateComponentTreeUI(c);
 		}
-		initializeFileChooser();
+		// Windows detail views cannot safely change delegates in place. Discard old
+		// choosers now, but only query the shell when that dialog is actually opened.
+		openFileChooser = null;
+		saveChoosers.clear();
 	}
 
-	private void initializeFileChooser() {
-		openFileChooser = new FixFileChooser();
-		saveFileChooser = new FixFileChooser();
-		exportFileChooser = new FixFileChooser();
-		wavoutFileChooser = new FixFileChooser();
-		txtFileChooser = new FixFileChooser();
-
-		openFileChooser.addChoosableFileFilter(allFilter);
-		openFileChooser.addChoosableFileFilter(mmiFilter);
-		openFileChooser.addChoosableFileFilter(mmsFilter);
-		openFileChooser.addChoosableFileFilter(mmlFilter);
-		openFileChooser.addChoosableFileFilter(midFilter);
-		openFileChooser.addChoosableFileFilter(txtFilter);
-		if (SheetMusicImport.supported()) openFileChooser.addChoosableFileFilter(SheetMusicImport.FILTER);
-		saveFileChooser.addChoosableFileFilter(mmiFilter);
-		exportFileChooser.addChoosableFileFilter(midFilter);
-		wavoutFileChooser.addChoosableFileFilter(wavFilter);
-		txtFileChooser.addChoosableFileFilter(txtFilter);
+	private JFileChooser openChooser() {
+		if (openFileChooser == null) {
+			var chooser = new FixFileChooser();
+			for (var filter : List.of(allFilter, mmiFilter, mmsFilter, mmlFilter, midFilter, txtFilter)) {
+				chooser.addChoosableFileFilter(filter);
+			}
+			if (SheetMusicImport.supported()) chooser.addChoosableFileFilter(SheetMusicImport.FILTER);
+			openFileChooser = chooser;
+		}
+		return openFileChooser;
 	}
 
 	private void initializeActionMap() {
@@ -569,14 +560,15 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	}
 
 	private File fileOpenDialog(FileFilter filter) {
+		var chooser = openChooser();
 		String recentPath = appProperties.getRecentFile();
-		openFileChooser.setFileFilter(filter);
-		openFileChooser.setAcceptAllFileFilterUsed(false);
-		openFileChooser.setSelectedFile(null);
-		openFileChooser.setCurrentDirectory(new File(recentPath).getParentFile());
-		int status = openFileChooser.showOpenDialog(mainFrame);
+		chooser.setFileFilter(filter);
+		chooser.setAcceptAllFileFilterUsed(false);
+		chooser.setSelectedFile(null);
+		chooser.setCurrentDirectory(new File(recentPath).getParentFile());
+		int status = chooser.showOpenDialog(mainFrame);
 		if (status == JFileChooser.APPROVE_OPTION) {
-			return openFileChooser.getSelectedFile();
+			return chooser.getSelectedFile();
 		}
 		return null;
 	}
@@ -592,7 +584,14 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	 * ファイル保存のためのダイアログ表示.
 	 * @return 保存ファイル, 保存ファイルがなければnull.
 	 */
-	private File showSaveDialog(JFileChooser fileChooser, String suffix) {
+	private File showSaveDialog(FileFilter filter, String suffix) {
+		var fileChooser = saveChoosers.computeIfAbsent(filter, key -> {
+			var chooser = new FixFileChooser();
+			chooser.addChoosableFileFilter(key);
+			chooser.setAcceptAllFileFilterUsed(false);
+			return chooser;
+		});
+		fileChooser.setFileFilter(filter);
 		String recentPath = appProperties.getRecentFile();
 		if (openedFile != null) {
 			fileChooser.setSelectedFile(openedFile);
@@ -600,7 +599,6 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 			fileChooser.setSelectedFile(null);
 			fileChooser.setCurrentDirectory(new File(recentPath).getParentFile());
 		}
-		fileChooser.setAcceptAllFileFilterUsed(false);
 		int status = fileChooser.showSaveDialog(mainFrame);
 		if (status == JFileChooser.APPROVE_OPTION) {
 			File file = fileChooser.getSelectedFile();
@@ -630,8 +628,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	 * @return 保存した場合は trueを返す.
 	 */
 	private boolean showDialogSaveFile() {
-		saveFileChooser.setFileFilter(mmiFilter);
-		File file = showSaveDialog(saveFileChooser, "mmi");
+		File file = showSaveDialog(mmiFilter, "mmi");
 		if (file != null) {
 			if (saveMMLFile(file)) {
 				openedFile = file;
@@ -645,7 +642,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	 * MIDI-exportダイアログ表示
 	 */
 	private void midiExportAction() {
-		File file = showSaveDialog(exportFileChooser, "mid");
+		File file = showSaveDialog(midFilter, "mid");
 		if (file != null) {
 			try {
 				MidiSystem.write(MabiDLS.getInstance().createSequenceForMidi(mmlSeqView.getMMLScore()), 1, file);
@@ -660,7 +657,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	 */
 	private void otherMmlExportAction() {
 		if (!jp.fourthline.mabiicco.tie.ScoreValidationDialog.beforeExport(mainFrame, mmlSeqView, false)) return;
-		var export = new MMLExportPanel(mainFrame, mmlSeqView.getMMLScore(), () -> showSaveDialog(txtFileChooser, "txt"));
+		var export = new MMLExportPanel(mainFrame, mmlSeqView.getMMLScore(), () -> showSaveDialog(txtFilter, "txt"));
 		export.showDialog();
 	}
 
@@ -668,7 +665,7 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 	 * Wavファイル出力
 	 */
 	private void startWavOutAction() {
-		File file = showSaveDialog(wavoutFileChooser, "wav");
+		File file = showSaveDialog(wavFilter, "wav");
 
 		if (file != null) {
 			new WavoutPanel(mainFrame, mmlSeqView, file).showDialog();
@@ -1005,14 +1002,10 @@ public final class ActionDispatcher implements ActionListener, IFileStateObserve
 			} else if (o instanceof MouseScrollWidth scrollWidth) {
 				appProperties.mouseScrollWidth.set(scrollWidth);
 			} else if (o instanceof Laf laf) {
-				laf = laf.update();
-				if (laf != null) {
+				var previous = appProperties.laf.get();
+				if (previous != laf && laf.update() != null) {
 					appProperties.laf.set(laf);
-					updateUIComponents.forEach(t -> SwingUtilities.updateComponentTreeUI(t));
-					mainFrame.updateTopUiScale();
-					jp.fourthline.mabiicco.ui.MMLTrackView.refreshLayoutPreferences();
-					initializeFileChooser(); // WindowsUIでは updateUIしたあと詳細表示切り替えでNullPointerExceptionになるので、オブジェクトから再生成する.
-					mainFrame.repaint();
+					mainFrame.applyAppearance(previous == Laf.SYSTEM || laf == Laf.SYSTEM);
 				}
 			} else if (o instanceof VelocityWidth vw) {
 				appProperties.velocityWidth.set(vw);

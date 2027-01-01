@@ -989,28 +989,19 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	public void switchTrack(boolean toNext) {
-		int trackIndex = tabbedPane.getSelectedIndex();
-		if (toNext) {
-			if (trackIndex+1 < tabbedPane.getTabCount()) {
-				trackIndex++;
-			} else {
-				trackIndex = 0;
-			}
-		} else {
-			if (trackIndex-1 >= 0) {
-				trackIndex--;
-			} else {
-				trackIndex = tabbedPane.getTabCount() - 1;
-			}
-		}
-		tabbedPane.setSelectedIndex(trackIndex);
-		updateSelectedTrackAndMMLPart();
+		int count = tabbedPane.getTabCount();
+		if (count < 2) return;
+		int next = tabbedPane.getSelectedIndex() + (toNext ? 1 : -1);
+		// The tab change listener updates the editor and selected instrument once.
+		tabbedPane.setSelectedIndex(Math.floorMod(next, count));
 	}
 
 	public void switchMMLPart(boolean toNext) {
-		MMLTrackView view = (MMLTrackView) tabbedPane.getSelectedComponent();
-		view.switchMMLPart(toNext);
-		updateSelectedTrackAndMMLPart();
+		if (tabbedPane.getSelectedComponent() instanceof MMLTrackView view) {
+			int previous = view.getSelectedMMLPartIndex();
+			view.switchMMLPart(toNext);
+			if (previous != view.getSelectedMMLPartIndex()) updateSelectedTrackAndMMLPart();
+		}
 	}
 
 	public IFileState getFileState() {

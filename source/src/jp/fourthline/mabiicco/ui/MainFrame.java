@@ -108,8 +108,8 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 	private JMenu soundEnvironmentMenu;
 	private JCheckBoxMenuItem defaultSoundMenu;
 	private final MMLSeqView mmlSeqView;
-	private final JComboBox<NoteAlign> noteTypeSelect = new JComboBox<>(NoteAlign.values());
-	private final JComboBox<PaintMode> paintModeSelect = new JComboBox<>(PaintMode.values());
+	private final JComboBox<NoteAlign> noteTypeSelect = new EditorComboBox<>(NoteAlign.values());
+	private final JComboBox<PaintMode> paintModeSelect = new EditorComboBox<>(PaintMode.values());
 	private final TimeBox timeBox;
 
 	private final ActionListener listener;
@@ -238,7 +238,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		JLabel label = new JLabel(menu.getText());
 		JButton smaller = heightButton("-", text("Decrease note height", "노트 높이 줄이기", "ノートの高さを下げる"));
 		JButton larger = heightButton("+", text("Increase note height", "노트 높이 늘리기", "ノートの高さを上げる"));
-		JComboBox<String> size = new JComboBox<>(Arrays.stream(PianoRollView.NoteHeight.values())
+		JComboBox<String> size = new EditorComboBox<>(Arrays.stream(PianoRollView.NoteHeight.values())
 				.map(PianoRollView.NoteHeight::getButtonName).toArray(String[]::new));
 		stylePicker(size);
 		size.setFocusable(false);
@@ -595,54 +595,33 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		else visualItem.setSelected(VisualStyle.modern());
 	}
 
-	private void applyAppearance(boolean layout) {
+	/** FlatLaf color changes keep the same track controls, sizes and content. */
+	public void applyAppearance(boolean layoutChanged) {
 		SwingUtilities.updateComponentTreeUI(getRootPane());
 		updateTopUiScale();
-		if (layout) {
+		if (layoutChanged) {
 			MMLTrackView.refreshLayoutPreferences();
+		} else {
+			MMLTrackView.refreshDetachedThemes();
 			mmlSeqView.refreshTrackPanelLayout();
-			ActionDispatcher.getInstance().refreshAuxiliaryWindows();
 		}
+		ActionDispatcher.getInstance().refreshAuxiliaryWindows();
 		getRootPane().revalidate();
 		getRootPane().repaint();
 	}
 
-	private void previewPalette(VisualStyle.Palette colors) {
-		if (colors.equals(VisualStyle.current())) return;
-		VisualStyle.preview(colors);
-		Laf.LIGHT.update();
-		applyAppearance(false);
-	}
-
 	private void editPalette() {
 		if (!VisualStyle.modern()) return;
-		var before = appProperties.laf.get();
-		var original = VisualStyle.current();
-		boolean[] accepted = {false};
-		// Temporarily display the light editor even if invoked from Dark, Gray or System.
-		// Cancel restores the previous LAF and swatches without writing a preview to disk.
-		if (before != Laf.LIGHT) {
-			if (Laf.LIGHT.update() == null) return;
-			jp.fourthline.mabiicco.ui.color.ColorSet.update(true,false);
-			applyAppearance(true);
-		}
-		try {
-			PalettePanel.open(this, this::previewPalette, p -> {
-				previewPalette(p);
-				VisualStyle.save(p);
-				if (before != Laf.LIGHT) appProperties.laf.set(Laf.LIGHT);
-				accepted[0] = true;
-			});
-		} finally {
-			if (!accepted[0]) {
-				previewPalette(original);
-				if (before != Laf.LIGHT) {
-					before.update();
-					jp.fourthline.mabiicco.ui.color.ColorSet.update(before.isLight(), before == Laf.GRAY);
-				}
+		PalettePanel.open(this, colors -> {
+			if (colors.equals(VisualStyle.current())) return;
+			VisualStyle.save(colors);
+			// The palette belongs to Light. Never change the current theme to edit it.
+			if (appProperties.laf.get() == Laf.LIGHT) {
+				if (Laf.LIGHT.update() != null) applyAppearance(false);
+			} else {
+				paletteButton.repaint();
 			}
-			applyAppearance(true);
-		}
+		});
 	}
 
 	private static class MenuWithIndex extends JMenuItem implements IntSupplier {
@@ -772,8 +751,11 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		sidebar.getAccessibleContext().setAccessibleName(hint);
 		sidebar.setToolTipText(hint);
 		sidebar.addActionListener(e -> mmlSeqView.toggleSidebar());
-		mmlSeqView.getPanel().addPropertyChangeListener("eyeotcco.sidebarShown", e ->
-				sidebar.setSelected(Boolean.TRUE.equals(e.getNewValue())));
+		mmlSeqView.getPanel().addPropertyChangeListener("eyeotcco.sidebarShown", e -> {
+			boolean shown = Boolean.TRUE.equals(e.getNewValue());
+			sidebar.setSelected(shown);
+			bindNavigationKeys(shown);
+		});
 		mmlSeqView.getPanel().addPropertyChangeListener("eyeotcco.sidebarAvailable", e -> {
 			boolean enabled = Boolean.TRUE.equals(e.getNewValue());
 			sidebar.setEnabled(enabled);
@@ -989,6 +971,20 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		group.setOpaque(false);
 		group.setBorder(new EmptyBorder(0, 1, 0, 1));
 		return group;
+	}
+
+	/** Windows installs a plain EmptyBorder which FlatLaf cannot style or replace. */
+	static final class EditorComboBox<E> extends JComboBox<E> {
+		private static final long serialVersionUID = 1L;
+		EditorComboBox(E[] items) { super(items); }
+
+		@Override public void updateUI() {
+			if (UIManager.getLookAndFeel() instanceof com.formdev.flatlaf.FlatLaf
+					&& getBorder() instanceof EmptyBorder && !(getBorder() instanceof javax.swing.plaf.UIResource)) {
+				setBorder(null);
+			}
+			super.updateUI();
+		}
 	}
 
 	static void stylePicker(JComboBox<?> combo) {
@@ -1354,6 +1350,27 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		return shortcutMap;
 	}
 
+	// Use the rendered track axis, including automatic fallback to bottom tabs.
+	private void bindNavigationKeys(boolean sidebar) {
+		bindNavigationKey(ActionDispatcher.SWITCH_TRACK_NEXT, sidebar ? KeyEvent.VK_DOWN : KeyEvent.VK_RIGHT, "shortcut.track_next");
+		bindNavigationKey(ActionDispatcher.SWITCH_TRACK_PREV, sidebar ? KeyEvent.VK_UP : KeyEvent.VK_LEFT, "shortcut.track_prev");
+		bindNavigationKey(ActionDispatcher.SWITCH_MMLPART_NEXT, sidebar ? KeyEvent.VK_RIGHT : KeyEvent.VK_DOWN, "shortcut.part_next");
+		bindNavigationKey(ActionDispatcher.SWITCH_MMLPART_PREV, sidebar ? KeyEvent.VK_LEFT : KeyEvent.VK_UP, "shortcut.part_prev");
+	}
+
+	private void bindNavigationKey(String command, int code, String description) {
+		var stroke = KeyStroke.getKeyStroke(code, 0);
+		String label = appText(description);
+		if (contentPane.getActionMap().get(command) == null) {
+			createKeyAction(command, stroke,
+					() -> listener.actionPerformed(new ActionEvent(this, 0, command)), label);
+		} else {
+			// All four plain arrows are reassigned together. Keep actions and help order.
+			KeyAction.bind(contentPane, stroke, command);
+			shortcutMap.get(label).set(0, stroke);
+		}
+	}
+
 	private void initKeyAction() {
 		createKeyAction("select_paintMode.activePart",
 				KeyStroke.getKeyStroke(KeyEvent.VK_F10, 0),
@@ -1368,23 +1385,7 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 				() -> paintModeSelect.setSelectedItem(PaintMode.ALL_TRACK),
 				appText("shortcut.select_paintMode.allTrack"));
 
-		createKeyAction(ActionDispatcher.SWITCH_TRACK_NEXT,
-				KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0),
-				() -> this.listener.actionPerformed(new ActionEvent(this, 0, ActionDispatcher.SWITCH_TRACK_NEXT)),
-				appText("shortcut.track_next"));
-		createKeyAction(ActionDispatcher.SWITCH_TRACK_PREV,
-				KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0),
-				() -> this.listener.actionPerformed(new ActionEvent(this, 0, ActionDispatcher.SWITCH_TRACK_PREV)),
-				appText("shortcut.track_prev"));
-
-		createKeyAction(ActionDispatcher.SWITCH_MMLPART_NEXT,
-				KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0),
-				() -> this.listener.actionPerformed(new ActionEvent(this, 0, ActionDispatcher.SWITCH_MMLPART_NEXT)),
-				appText("shortcut.part_next"));
-		createKeyAction(ActionDispatcher.SWITCH_MMLPART_PREV,
-				KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0),
-				() -> this.listener.actionPerformed(new ActionEvent(this, 0, ActionDispatcher.SWITCH_MMLPART_PREV)),
-				appText("shortcut.part_prev"));
+		bindNavigationKeys(false);
 
 		createKeyAction(ActionDispatcher.PLAY,
 				KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0),
@@ -1433,9 +1434,13 @@ public final class MainFrame extends JFrame implements ComponentListener, Action
 		private KeyAction() {}
 		private KeyAction(String name, KeyStroke stroke, JComponent rootPane, Runnable func) {
 			this.function = func;
+			bind(rootPane, stroke, name);
+			rootPane.getActionMap().put(name, this);
+		}
+
+		private static void bind(JComponent rootPane, KeyStroke stroke, String name) {
 			rootPane.getInputMap().put(stroke, name);
 			rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(stroke, name);
-			rootPane.getActionMap().put(name, this);
 		}
 
 		@Override

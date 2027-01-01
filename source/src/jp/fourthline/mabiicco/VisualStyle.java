@@ -53,7 +53,6 @@ public final class VisualStyle {
     public static Palette current() { return active; }
     public static Color selection() { return active.selection(); }
     public static Color background() { return active.background(); }
-    public static void preview(Palette p) { active = Objects.requireNonNull(p); }
     public static void save(Palette p) { MabiIccoProperties.getInstance().whitePalette.set(p.encode()); }
 
     public static Color mix(Color from, Color to, double t) {
