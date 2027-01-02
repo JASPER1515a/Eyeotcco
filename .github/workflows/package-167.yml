@@ -1,0 +1,533 @@
+name: Build and publish Eyeotcco 1.6.7 for manual installation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/package-167.yml']
+permissions:
+  contents: read
+concurrency:
+  group: package-eyeotcco-167
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.repository == 'JASPER1515a/Eyeotcco'
+    name: Build Windows and the common macOS ZIP, test 1.6.6 upgrade
+    runs-on: windows-2025
+    timeout-minutes: 70
+    permissions:
+      contents: read
+    outputs:
+      jar_sha: ${{ steps.verify.outputs.jar_sha }}
+      jar_size: ${{ steps.verify.outputs.jar_size }}
+      mac_sha: ${{ steps.verify.outputs.mac_sha }}
+      mac_size: ${{ steps.verify.outputs.mac_size }}
+    defaults:
+      run:
+        shell: python
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      OLD_PRODUCT: '{8CB3F0DE-8E24-5481-94E1-7CF0D9DA8297}'
+      NEW_PRODUCT: '{857A67AF-0576-5E1E-9BE7-1915BEBD6CEB}'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          architecture: x64
+      - name: Check source and install the pinned offline 1.6.6 runtime
+        run: |
+          import ctypes, hashlib, os, subprocess
+          from pathlib import Path
+
+          sha = os.environ["GITHUB_SHA"]
+          if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != sha:
+              raise SystemExit("Checkout does not match the triggering commit")
+          if Path("VERSION").read_text("ascii").strip() != "1.6.7":
+              raise SystemExit("Expected the 1.6.7 source tree")
+          sections = Path("RELEASE.md").read_text("utf-8").split("\n## ")[1:]
+          if len(sections) != 3 or any("1.6.7" not in section or "MML" not in section for section in sections):
+              raise SystemExit("Check the version and MML editor notes in all three languages")
+          prior = Path("packaging/feeds/1.6.6")
+          if (hashlib.sha256((prior / "SHA256SUMS.txt").read_bytes()).hexdigest()
+                  != "7346e2eda55ce80c282de61dc637be1a30489c58a26d4141502d392771218769"):
+              raise SystemExit("Unexpected 1.6.6 release checksums")
+          if Path("RELEASE.md").read_bytes() != subprocess.check_output(["git", "show", sha + ":RELEASE.md"]):
+              raise SystemExit("Release notes do not match Git")
+
+          def fetch(url, output, expected):
+              subprocess.run(["curl.exe", "--proto", "=https", "--proto-redir", "=https",
+                              "-fsSL", "--retry", "3", "-o", output, url], check=True)
+              with output.open("rb") as stream:
+                  if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                      raise SystemExit(f"Unexpected digest for {output.name}")
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          base = Path(os.environ["LOCALAPPDATA"]) / "Programs/Eyeotcco"
+          state = ctypes.windll.msi.MsiQueryProductStateW
+          if base.exists() or any(state(os.environ[key]) == 5 for key in ("OLD_PRODUCT", "NEW_PRODUCT")):
+              raise SystemExit("Expected a clean Windows runner")
+          fetch("https://github.com/JASPER1515a/Eyeotcco/releases/download/v1.6.6/Eyeotcco-1.6.6-Offline-x64.msi",
+                temp / "base.msi", "65b36136a3d59c91e6e62f844f349422bdde268b22986afb6bc3e0a334f9ced5")
+          fetch("https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.42.0/ecj-3.42.0.jar",
+                temp / "ecj.jar", "29f6d3918ee02db4400c103bc25dd90a22491c3a395867d9393070cb96a7dd29")
+          fetch("https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-windows-x86_64.zip",
+                temp / "blood.zip", "cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec")
+          (temp / "blood-sdk").mkdir()
+          subprocess.run(["tar.exe","-xf", temp / "blood.zip", "-C", temp / "blood-sdk"],check=True)
+          blood = temp / "blood-sdk/bin/blood.exe"
+          os.environ["BLOOD_CPU"] = "x86-64"
+          for params in (["test", "--engine", "vm"], ["lint"], ["build", "eyeperf", "--emit", "cdylib", "-o", "eyeperf.dll"]):
+              subprocess.run([blood,*params],cwd="native/eyeperf",check=True)
+          setup = subprocess.run(["msiexec.exe", "/i", temp / "base.msi", "/qn", "/norestart",
+                                  "/L*v", temp / "initial-install.log"])
+          if setup.returncode not in (0, 3010) or state(os.environ["OLD_PRODUCT"]) != 5:
+              raise SystemExit(f"1.6.6 installation failed (msiexec {setup.returncode})")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              print(f"EYEOTCCO={base.resolve(strict=True)}", file=env)
+      - name: Run editor regressions, build the offline MSI and verify its embedded payload
+        run: |
+          import os, subprocess, sys
+          from pathlib import Path
+
+          base = Path(os.environ["EYEOTCCO"])
+          temp = Path(os.environ["RUNNER_TEMP"])
+          work = temp / "win167"
+          subprocess.run([sys.executable, "packaging/build.py", "--base", base, "--reader", base / "omr",
+                          "--soundpacks", base / "soundpack", "--compiler", temp / "ecj.jar",
+                          "--work-dir", work, "--output", temp / "offline167", "--eyeperf", "native/eyeperf/eyeperf.dll", "--msi"], check=True)
+          subprocess.run([sys.executable, "packaging/verify_installer.py", work], check=True)
+      - name: Reuse the verified cabinet for the small MSI and the tested editor for macOS
+        run: |
+          import json, os, shutil, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("packaging").resolve()))
+          from build import digest
+
+          base = Path(os.environ["EYEOTCCO"])
+          temp = Path(os.environ["RUNNER_TEMP"])
+          work = temp / "win167"
+          build = json.loads((work / "build-result.json").read_text("utf-8"))
+          verified = json.loads((work / "installer-verification.json").read_text("utf-8"))
+          if (build["signedDescriptor"] or build["version"] != "1.6.7" or build["sha256"] != verified["sha256"]
+                  or verified["extractedPayloadHashes"] != "passed" or verified["soundbankFiles"] != 6):
+              raise SystemExit("Unexpected offline build or verification record")
+          out = Path("windows-167").resolve()
+          out.mkdir()
+          offline = out / "Eyeotcco-1.6.7-Offline-x64.msi"
+          cab = out / "Eyeotcco-1.6.7-payload.cab"
+          extracted = Path(verified["validationScratchDirectory"])
+          shutil.move(build["artifact"], offline)
+          shutil.move(extracted / "payload.cab", cab)
+          # The verified MSI already contains this exact LZX21 archive. Repack verifies every file again.
+          shutil.rmtree(extracted / "payload")
+          repack = temp / "repack167"
+          subprocess.run([sys.executable, "packaging/repack_installer.py", "--source", offline,
+                          "--source-sha256", verified["sha256"], "--stage", work / "stage", "--cab", cab,
+                          "--output", out / "Eyeotcco-1.6.7-x64.msi", "--work-dir", repack, "--external-media"], check=True)
+          media = json.loads((repack / "external-media.json").read_text("utf-8"))
+          if (media["remoteAssetName"] != cab.name or media["fileName"] != "eyeot167.cab"
+                  or media["sha256"] != digest(cab) or media["bytes"] != cab.stat().st_size):
+              raise SystemExit("External media does not match the verified cabinet")
+          subprocess.run([sys.executable, "packaging/build_macos.py", "--base", base,
+                          "--soundpacks", base / "soundpack", "--compiler", temp / "ecj.jar",
+                          "--editor-jar", work / "stage/app/Eyeotcco.jar", "--output", out], check=True)
+      - name: Upgrade through the small MSI with local media and verify all four artifacts
+        id: verify
+        run: |
+          import ctypes, hashlib, json, os, shutil, subprocess, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, str(Path("packaging").resolve()))
+          from build import digest
+          from build_installer import read_release
+
+          app = Path(os.environ["EYEOTCCO"])
+          temp = Path(os.environ["RUNNER_TEMP"])
+          work = temp / "win167"
+          out = Path("windows-167").resolve()
+          expected = {"Eyeotcco-1.6.7" + name for name in ("-Offline-x64.msi", "-x64.msi", "-payload.cab", "-macOS.zip")}
+          if {entry.name for entry in out.iterdir()} != expected:
+              raise SystemExit("Unexpected release asset set")
+          # No remote CAB exists yet. The new MSI must reuse the verified 1.6.6 installation.
+          local = temp / "install167"
+          local.mkdir()
+          installer = local / "Eyeotcco-1.6.7-x64.msi"
+          shutil.copyfile(out / installer.name, installer)
+          sentinel = {
+              app / "user-data/.mabiicco.config": b"ui.language=ko\neyeotcco.soundbank.firstRunChoice.1.6.6=true\n",
+              app / "user-data/upgrade-test.mmi": b"[mml-score]\nversion=1\ntitle=Upgrade test\n",
+              Path(os.environ["LOCALAPPDATA"]) / "Eyeotcco/SoundPacks/Eopneunbyeol/Eopneunbyeol.dls": b"fixture",
+          }
+          for path, value in sentinel.items():
+              path.parent.mkdir(parents=True, exist_ok=True)
+              path.write_bytes(value)
+          setup = subprocess.run(["msiexec.exe", "/i", installer, "/qn", "/norestart",
+                                  "/L*v", temp / "upgrade.log"])
+          state = ctypes.windll.msi.MsiQueryProductStateW
+          if setup.returncode not in (0, 3010) or state(os.environ["NEW_PRODUCT"]) != 5 or state(os.environ["OLD_PRODUCT"]) == 5:
+              raise SystemExit(f"1.6.6 to 1.6.7 upgrade failed (msiexec {setup.returncode})")
+          if any(path.read_bytes() != value for path, value in sentinel.items()):
+              raise SystemExit("Upgrade changed existing user files")
+          meta = json.loads((temp / "repack167/external-media.json").read_text("utf-8"))["local"]
+          if digest(local / "eyeot167.cab") != meta["sha256"]:
+              raise SystemExit("Upgrade did not reconstruct the verified local media")
+          print("Verified local reuse:", meta, flush=True)
+          cp = ";".join(map(str,[temp / "bench",app / "app/Eyeotcco.jar",app / "app/MabiIcco.jar",*sorted((app / "app/lib").rglob("*.jar"))]))
+          subprocess.run(["javac","-encoding","UTF-8","-cp",cp,"-d",str(temp / "bench"),"qa/LargeScore.java"],check=True)
+          subprocess.run(["java","-Djava.awt.headless=true","--add-exports","java.desktop/com.sun.media.sound=ALL-UNNAMED","--add-exports","java.desktop/sun.swing=ALL-UNNAMED","-cp",cp,"jp.fourthline.mabiicco.ui.LargeScore","true"],check=True,timeout=120)
+          files = read_release(app)
+          manifest = "파일검증.json"
+          if digest(files[manifest]) != digest(work / "stage" / manifest):
+              raise SystemExit("Installed payload manifest differs from the verified build")
+          editor = files["app/Eyeotcco.jar"]
+          jar_sha = digest(editor)
+          print(f'Editor SHA-256: {jar_sha}', flush=True)
+          build = json.loads((work / "build-result.json").read_text("utf-8"))
+          if jar_sha != build["editorSha256"] or len(files) != build["payloadFiles"]:
+              raise SystemExit("Installed editor or file count mismatch")
+          with zipfile.ZipFile(editor) as jar:
+              if jar.read("eyeotcco/RELEASE.md") != Path("RELEASE.md").read_bytes():
+                  raise SystemExit("Unexpected release notes")
+          mac = out / "Eyeotcco-1.6.7-macOS.zip"
+          with zipfile.ZipFile(mac) as archive:
+              root = "Eyeotcco-1.6.7-macOS/Eyeotcco.app/Contents/"
+              if archive.testzip() is not None or not ((archive.getinfo(root + "MacOS/Eyeotcco").external_attr >> 16) & 0o111):
+                  raise SystemExit("Corrupt macOS ZIP or launcher not executable")
+              if hashlib.sha256(archive.read(root + "Resources/app/Eyeotcco.jar")).hexdigest() != jar_sha:
+                  raise SystemExit("Windows and macOS editors differ")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+              for key, file in (("jar", editor), ("mac", mac)):
+                  print(f"{key}_sha={digest(file)}", file=outputs)
+                  print(f"{key}_size={file.stat().st_size}", file=outputs)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(f"1.6.6 → 1.6.7 verified with local CAB, {len(files)} files and preserved user data.", file=summary)
+              print("Automatic update descriptors require separate signing on the maintainer's device.\n", file=summary)
+              for file in sorted(out.iterdir()):
+                  print(f"- {file.name} ({file.stat().st_size} bytes) `{digest(file)}`", file=summary)
+      - name: Show relevant installer diagnostics
+        if: failure()
+        run: |
+          import os
+          from pathlib import Path
+          for name in ("initial-install.log", "upgrade.log"):
+              log = Path(os.environ["RUNNER_TEMP"]) / name
+              if log.is_file():
+                  data = log.read_bytes()
+                  lines = data.decode("utf-16" if data.startswith(b"\xff\xfe") else "utf-8", errors="replace").splitlines()
+                  for i, line in enumerate(lines):
+                      if "Return value 3" in line:
+                          print("\n".join(lines[max(0, i - 20):i + 1]))
+                          break
+                  print("\n".join(lines[-10:]))
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-167
+          path: windows-167/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  package:
+    needs: windows
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      arm64_sha: ${{ steps.native.outputs.arm64_sha }}
+      arm64_size: ${{ steps.native.outputs.arm64_size }}
+      x86_64_sha: ${{ steps.native.outputs.x86_64_sha }}
+      x86_64_size: ${{ steps.native.outputs.x86_64_size }}
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-167
+          path: incoming
+      - name: Package and verify both architectures from the same editor
+        id: native
+        shell: bash
+        env:
+          GENERIC_SHA: ${{ needs.windows.outputs.mac_sha }}
+          JAR_SHA: ${{ needs.windows.outputs.jar_sha }}
+          JAR_SIZE: ${{ needs.windows.outputs.jar_size }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(tr -d '\r\n' < VERSION)" = 1.6.7
+          [[ "$GENERIC_SHA" =~ ^[[:xdigit:]]{64}$ && "$JAR_SHA" =~ ^[[:xdigit:]]{64}$ && "$JAR_SIZE" =~ ^[1-9][0-9]*$ ]]
+          common=incoming/Eyeotcco-1.6.7-macOS.zip
+          test -f "$common" && test ! -L "$common" || exit 1
+          echo "$GENERIC_SHA  $common" | shasum -a 256 -c -
+          origin="https://github.com/$GITHUB_REPOSITORY/releases/download"
+          mkdir packages
+          for ARCH in arm64 x86_64; do
+            case "$ARCH" in
+              arm64)
+                PRIOR_SHA=81144598788bf9c32d04d4feeab7f99008d9618273796c64c9e72dd1762f4764
+                echo "Cross-packaging arm64 on Intel. Testing Java code with host Java 17 and verifying the bundled arm64 runtime byte for byte." | tee -a "$GITHUB_STEP_SUMMARY"
+                ;;
+              x86_64)
+                PRIOR_SHA=000e4c4d0919863c9e7a6dafe05ea02116388fc9dd2a6959e843c7618d94946b
+                ;;
+            esac
+            grep -Fx "$PRIOR_SHA  Eyeotcco-1.6.6-macOS-$ARCH.zip" packaging/feeds/1.6.6/SHA256SUMS.txt
+            archive="packages/Eyeotcco-1.6.7-macOS-$ARCH.zip"
+            (
+              mkdir "build-$ARCH"
+              cd "build-$ARCH"
+              curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$origin/v1.6.6/Eyeotcco-1.6.6-macOS-$ARCH.zip" -o old.zip
+              echo "$PRIOR_SHA  old.zip" | shasum -a 256 -c -
+              mkdir old new verify mac-tests
+              archive="../$archive"
+              ditto -x -k old.zip old
+              ditto -x -k "../$common" new
+              prior="old/Eyeotcco-1.6.6-macOS/Eyeotcco.app"
+              app="new/Eyeotcco-1.6.7-macOS/Eyeotcco.app"
+              oldc="$prior/Contents"; c="$app/Contents"
+              test "$(plutil -extract CFBundleVersion raw "$oldc/Info.plist")" = 1.6.6
+              test "$(plutil -extract CFBundleVersion raw "$c/Info.plist")" = 1.6.7
+              test "$(plutil -extract CFBundleShortVersionString raw "$c/Info.plist")" = 1.6.7
+              test "$(plutil -extract CFBundleIdentifier raw "$c/Info.plist")" = io.github.jasper1515a.eyeotcco
+              codesign --verify --deep --strict "$prior"
+              test "$(stat -f '%z' "$c/Resources/app/Eyeotcco.jar")" = "$JAR_SIZE"
+              echo "$JAR_SHA  $c/Resources/app/Eyeotcco.jar" | shasum -a 256 -c -
+              unzip -p "$c/Resources/app/Eyeotcco.jar" eyeotcco/RELEASE.md | cmp - ../RELEASE.md
+              cmp "$oldc/Resources/updater/update-public.der" "$c/Resources/updater/update-public.der"
+              mv "$c/MacOS/Eyeotcco" "$c/Resources/Eyeotcco-launch.sh"
+              /bin/sh -n "$c/Resources/Eyeotcco-launch.sh"
+              ditto "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
+              ditto "$oldc/runtime" "$c/runtime"
+              # The copied launcher's old signature still binds the 1.6.6 Info.plist.
+              # Authenticate it against the already verified old app before signing the new bundle.
+              cmp "$oldc/MacOS/Eyeotcco" "$c/MacOS/Eyeotcco"
+              lipo "$c/MacOS/Eyeotcco" -verify_arch "$ARCH"
+              for f in "$c/runtime/bin/java" "$c/runtime/lib/server/libjvm.dylib"; do
+                lipo "$f" -verify_arch "$ARCH"
+                codesign --verify --strict "$f"
+              done
+              python3 - "$c/Resources/soundpack" <<'PY'
+          import json, sys, hashlib
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          banks = json.loads(Path("../packaging/soundbanks.json").read_text())
+          assert len(banks) == 6
+          assert {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()} == {b["path"] for b in banks}
+          for b in banks:
+              path = root/b["path"]
+              assert path.stat().st_size == b["bytes"] and hashlib.sha256(path.read_bytes()).hexdigest() == b["sha256"]
+          PY
+              codesign --force --sign - --timestamp=none "$app"
+              codesign --verify --deep --strict "$app"
+              codesign --verify --strict "$c/MacOS/Eyeotcco"
+              ditto -c -k --sequesterRsrc --keepParent "$(dirname "$app")" raw.zip
+              # Normalize to the ordinary ZIP layout accepted by the installed updater.
+              python3 - "$archive" <<'PY'
+          import shutil, sys, zipfile
+          with zipfile.ZipFile("raw.zip") as src, zipfile.ZipFile(sys.argv[1], "w") as dst:
+              for item in sorted(src.infolist(), key=lambda i:i.filename):
+                  node = zipfile.ZipInfo(item.filename, (2027, 1, 1, 0, 0, 0))
+                  node.create_system, node.external_attr = 3, item.external_attr
+                  node.compress_type = zipfile.ZIP_STORED if item.is_dir() else zipfile.ZIP_DEFLATED
+                  with src.open(item) as inp, dst.open(node, "w") as out:
+                      shutil.copyfileobj(inp, out, 1 << 20)
+          PY
+              cat > mac-tests/ArchiveProbe.java <<'JAVA'
+          import java.nio.file.Path;
+          class ArchiveProbe {
+              public static void main(String[] args) throws Exception {
+                  System.out.println(MacUpdateArchive.validate(Path.of(args[0])));
+              }
+          }
+          JAVA
+              "$JAVA_HOME/bin/javac" --release 17 -cp "$oldc/Resources/updater" -d mac-tests mac-tests/ArchiveProbe.java
+              prior_java="$oldc/runtime/bin/java"
+              if [[ "$(uname -m)" != "$ARCH" ]]; then prior_java="$JAVA_HOME/bin/java"; fi
+              "$prior_java" -cp "mac-tests:$oldc/Resources/updater" ArchiveProbe "$archive"
+              ditto -x -k "$archive" verify
+              actual="verify/Eyeotcco-1.6.7-macOS/Eyeotcco.app"
+              codesign --verify --deep --strict "$actual"
+              lipo "$actual/Contents/MacOS/Eyeotcco" -verify_arch "$ARCH"
+              lipo "$actual/Contents/runtime/bin/java" -verify_arch "$ARCH"
+              diff -qr "$oldc/runtime" "$actual/Contents/runtime"
+              cmp "$c/Resources/app/Eyeotcco.jar" "$actual/Contents/Resources/app/Eyeotcco.jar"
+              resource="$actual/Contents/Resources"
+              app="$resource/app"
+              cp="$app/Eyeotcco.jar:$app/MabiIcco.jar:$app/lib/flatlaf/*:$app/lib/commons-compress/*"
+              "$JAVA_HOME/bin/javac" -encoding UTF-8 --add-exports java.desktop/com.sun.media.sound=ALL-UNNAMED -cp "$cp" -d mac-tests ../tests/MacRuntimeSmoke.java ../tests/MobileExportCompressionRegression.java ../tests/ChordPickerRegression.java ../tests/SwingTimingRegression.java ../tests/SwingGridRegression.java ../tests/MacSoundpackSmoke.java ../tests/PcSoundProfileRegression.java ../tests/LiveSoundpackRegression.java
+              mkdir mac-tests/home
+              editor_java="$actual/Contents/runtime/bin/java"
+              if [[ "$(uname -m)" != "$ARCH" ]]; then editor_java="$JAVA_HOME/bin/java"; fi
+              java_cmd=("$editor_java" "@$resource/java-options" -Djava.awt.headless=true "-Duser.home=$PWD/mac-tests/home" -cp "mac-tests:$cp")
+              for cls in MacRuntimeSmoke MobileExportCompressionRegression jp.fourthline.mabiicco.ui.editor.ChordPickerRegression jp.fourthline.mabiicco.ui.editor.SwingTimingRegression jp.fourthline.mabiicco.ui.editor.SwingGridRegression jp.fourthline.mabiicco.midi.LiveSoundpackRegression; do
+                "${java_cmd[@]}" "$cls"
+              done
+              "${java_cmd[@]}" MacSoundpackSmoke "$actual"
+              "${java_cmd[@]}" jp.fourthline.mabiicco.midi.PcSoundProfileRegression "$PWD/$resource/soundpack/Sorisomun_Complete.dls" "$PWD/$resource/soundpack/Spirit"
+            )
+            size=$(stat -f '%z' "$archive")
+            test "$size" -le 536870912
+            digest=$(shasum -a 256 "$archive" | cut -d' ' -f1)
+            printf '%s_sha=%s\n%s_size=%s\n' "$ARCH" "$digest" "$ARCH" "$size" >> "$GITHUB_OUTPUT"
+            printf '%s   %s bytes   SHA256 %s\n' "${archive##*/}" "$size" "$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          test -s packages/Eyeotcco-1.6.7-macOS-arm64.zip
+          test -s packages/Eyeotcco-1.6.7-macOS-x86_64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-167
+          path: packages/Eyeotcco-1.6.7-macOS-*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: [windows, package]
+    if: github.repository == 'JASPER1515a/Eyeotcco' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            RELEASE.md
+            VERSION
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-167
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos-167
+          path: assets
+      - name: Verify all downloads and publish without switching signed update feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARM64: ${{ needs.package.outputs.arm64_sha }}
+          X86_64: ${{ needs.package.outputs.x86_64_sha }}
+          COMMON: ${{ needs.windows.outputs.mac_sha }}
+        shell: python
+        run: |
+          import hashlib, json, os, subprocess, time
+          from pathlib import Path
+
+          env = os.environ
+          repo, head = env["GITHUB_REPOSITORY"], env["GITHUB_SHA"]
+          tag, prefix = "v1.6.7", "Eyeotcco-1.6.7"
+          root = Path("assets")
+          def check(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+          def api(path, method="GET", **payload):
+              args = ["gh", "api", "-X", method, f"repos/{repo}/{path}"]
+              if payload:
+                  args += ["--input", "-"]
+              return json.loads(subprocess.check_output(args, input=json.dumps(payload).encode() if payload else None))
+          def guard():
+              check(api("releases/latest")["tag_name"] == "v1.6.6", "Update channel changed")
+              check(api("git/ref/heads/main")["object"]["sha"] == head, "Main changed")
+              check(not api("git/matching-refs/tags/" + tag), "Tag already exists")
+          def digest(path):
+              with path.open("rb") as stream:
+                  return hashlib.file_digest(stream, "sha256").hexdigest()
+
+          check(Path("VERSION").read_text().strip() == "1.6.7", "Version mismatch")
+          binaries = {prefix + suffix for suffix in ("-x64.msi", "-Offline-x64.msi", "-payload.cab",
+                                                   "-macOS.zip", "-macOS-arm64.zip", "-macOS-x86_64.zip")}
+          check({p.name for p in root.iterdir()} == binaries, "Wrong file set")
+          for p in root.iterdir():
+              check(p.is_file() and not p.is_symlink() and p.stat().st_size > 1000000, p.name)
+          (root / "RELEASE.md").write_bytes(Path("RELEASE.md").read_bytes())
+          hashes = {p.name:digest(p) for p in sorted(root.iterdir())}
+          for suffix, key in [("-macOS-arm64.zip","ARM64"), ("-macOS-x86_64.zip","X86_64"), ("-macOS.zip","COMMON")]:
+              check(hashes[prefix + suffix] == env[key], suffix)
+          sums = root / "SHA256SUMS.txt"
+          sums.write_text("".join(f"{sha}  {name}\n" for name, sha in hashes.items()), encoding="ascii")
+          hashes[sums.name] = digest(sums)
+          def verify(release, complete):
+              check(release["tag_name"] == tag and release["target_commitish"] == head, "Unexpected target")
+              data = {a["name"]:a for a in release["assets"]}
+              check(len(data) == len(release["assets"]) and data.keys() <= hashes.keys(), "Unexpected uploads")
+              if complete:
+                  check(data.keys() == hashes.keys(), "Incomplete release")
+              for name, a in data.items():
+                  check(a["state"] == "uploaded" and a["size"] == (root / name).stat().st_size, name)
+                  actual = a.get("digest")
+                  if not actual:
+                      with subprocess.Popen(["gh","api","-H","Accept: application/octet-stream",
+                                             f"repos/{repo}/releases/assets/{a['id']}"], stdout=subprocess.PIPE) as proc:
+                          actual = "sha256:" + hashlib.file_digest(proc.stdout, "sha256").hexdigest()
+                          check(proc.wait() == 0, name)
+                  check(actual == "sha256:" + hashes[name], name)
+              return data
+
+          url = f"https://github.com/{repo}/releases/download/{tag}/{prefix}"
+          body = f"""**수동 설치용 베타** · 자동 업데이트는 기존 1.6.6 채널을 유지합니다. 편집 중인 악보를 저장하고 이엇꼬를 종료한 뒤 설치하세요.
+
+          - Windows 64비트 · [기본 설치]({url}-x64.msi) · [오프라인 전체 설치]({url}-Offline-x64.msi)
+          - Mac · [Apple Silicon]({url}-macOS-arm64.zip) · [Intel]({url}-macOS-x86_64.zip) · [Java 17 별도 설치용]({url}-macOS.zip)
+
+          Windows 기본 설치 파일은 기존 설치 데이터를 재사용합니다. 새로 설치하거나 검증에 실패하면 전체 데이터를 내려받습니다.
+
+          """ + Path("RELEASE.md").read_text(encoding="utf8")
+          guard()
+          releases = [r for r in api("releases?per_page=100") if r["tag_name"] == tag]
+          if releases:
+              check(len(releases) == 1 and releases[0]["draft"], "Already released")
+              draft = releases[0]
+          else:
+              draft = api("releases", "POST", tag_name=tag, target_commitish=head, draft=True,
+                          prerelease=True, name="이엇꼬 1.6.7 베타 · Windows · macOS", body=body)
+          path = f"releases/{draft['id']}"
+          existing = verify(draft, False)
+          for name in sorted(hashes.keys() - existing.keys()):
+              subprocess.run(["gh","release","upload",tag,str(root/name),"--repo",repo],check=True)
+              print(name, hashes[name], flush=True)
+          current = api(path)
+          verify(current, True)
+          check(current["draft"], "Draft changed")
+          guard()
+          public = api(path, "PATCH", draft=False, prerelease=True, make_latest="false",
+                       tag_name=tag, target_commitish=head, body=body)
+          check(not public["draft"] and public["prerelease"], "Publication failed")
+          verify(public, True)
+          check(api("releases/latest")["tag_name"] == "v1.6.6", "Signed channel changed")
+          for attempt in range(18):
+              resolved = subprocess.run(["gh","api",f"repos/{repo}/commits/{tag}","--jq",".sha"],
+                                        capture_output=True, text=True)
+              if resolved.stdout.strip() == head:
+                  fetch = subprocess.run(["curl","-fsSL","--max-time","15",
+                                          f"https://github.com/{repo}/releases/download/{tag}/SHA256SUMS.txt"],
+                                         stdout=subprocess.PIPE)
+                  if fetch.returncode == 0 and fetch.stdout == sums.read_bytes():
+                      break
+              time.sleep(5)
+          else:
+              raise RuntimeError("Tag or public checksums have not propagated yet")
+          print(public["html_url"], "Verified", len(hashes), "published files")

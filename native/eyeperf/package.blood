@@ -1,0 +1,5 @@
+Package {
+    name: "eyeperf"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["eye_window", "eye_cab"] }
+}

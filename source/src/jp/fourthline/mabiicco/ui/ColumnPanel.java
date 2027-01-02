@@ -456,7 +456,12 @@ public final class ColumnPanel extends JPanel implements MouseListener, MouseMot
 		g.setColor(modern ? new Color(ink.getRed(), ink.getGreen(), ink.getBlue(), 134)
 				: ColorManager.defaultColor().getActiveRectColor(trackIndex));
 
-		for (MMLNoteEvent noteEvent : activePart.getMMLNoteEventList()) {
+		var notes = activePart.getMMLNoteEventList();
+		var clip = g.getClipBounds();
+		int first = clip == null ? 0 : PianoRollView.firstVisibleNote(notes, pianoRollView.convertXtoTick(clip.x - 2));
+		for (int i = first; i < notes.size(); i++) {
+			var noteEvent = notes.get(i);
+			if (clip != null && pianoRollView.convertTicktoX(noteEvent.getTickOffset()) > clip.x + clip.width) break;
 			int x = pianoRollView.convertTicktoX( noteEvent.getTickOffset() );
 			int width = pianoRollView.convertTicktoX(noteEvent.getEndTick()) - x;
 			int velocity = noteEvent.getVelocity();

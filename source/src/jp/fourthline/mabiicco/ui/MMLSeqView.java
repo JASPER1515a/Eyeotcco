@@ -505,6 +505,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	public void startSequence(MMLEditor.TickRange interval, boolean resume) {
+		playbackIndexDirty = true;
 		long cursor = pianoRollView.getSequencePosition();
 		long start = interval != null && (!resume || cursor < interval.start() || cursor >= interval.end())
 				? interval.start() : cursor;
@@ -808,6 +809,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	 * トラック追加/削除のundo, redo時に実行される.
 	 */
 	private void resetTrackView() {
+		playbackIndexDirty = true;
 		int selectedTab = tabbedPane.getSelectedIndex();
 		int selectedPart = ((MMLTrackView) tabbedPane.getSelectedComponent()).getSelectedMMLPartIndex();
 
@@ -907,6 +909,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 
 	@Override
 	public void updateActivePart(boolean generate) {
+		playbackIndexDirty = true;
 		NanoTime time = NanoTime.start();
 		if (generate) {
 			try {
@@ -926,6 +929,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	private void updateAllMMLPart() {
+		playbackIndexDirty = true;
 		if (tabbedPane.getTabCount() != mmlScore.getTrackCount()) {
 			resetTrackView();
 			updateProgramSelect();
@@ -1263,10 +1267,18 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	// PianoRoll, Sequence系の描画を行うスレッドを開始します.
+	private final PlaybackWindow playbackWindow = new PlaybackWindow();
+	private volatile boolean playbackIndexDirty = true;
+	private int previousFrame = -1;
+
 	private void startSequenceThread() {
 		Timer timer = new Timer(25, (t) -> {
 			if (MabiDLS.getInstance().getSequencer().isRunning()) {
 				updatePianoRollView(true);
+			} else if (previousFrame >= 0) {
+				previousFrame = -1;
+				playbackWindow.clear();
+				scrollPane.repaint();
 			}
 		});
 		timer.setInitialDelay(500);
@@ -1325,12 +1337,7 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 	}
 
 	private void updatePianoRollView(int note, boolean updateSequenceBar) {
-		if (updateSequenceBar) {
-			// シーケンスバー更新のときは必要なコンポーネントだけをrepaintする
-			scrollPane.repaint();
-		} else {
-			mainPanel.repaint();
-		}
+		if (!updateSequenceBar) mainPanel.repaint();
 
 		pianoRollView.updateRunningSequencePosition();
 		int curPositionTick = (int) pianoRollView.getSequencePlayPosition();
@@ -1352,9 +1359,33 @@ public final class MMLSeqView extends AbstractMMLManager implements ChangeListen
 		} else {
 			positionY = point.y;
 		}
-		point.setLocation(positionX, positionY);
-		viewport.setViewPosition(point);
-		UIUtils.viewportSetPositionWorkaround(viewport, point);
+		boolean moved = point.x != positionX || point.y != positionY;
+		if (moved || !updateSequenceBar) {
+			point.setLocation(positionX, positionY);
+			viewport.setViewPosition(point);
+			UIUtils.viewportSetPositionWorkaround(viewport, point);
+		}
+		if (updateSequenceBar) {
+			if (playbackIndexDirty) {
+				playbackIndexDirty = false;
+				playbackWindow.clear();
+				previousFrame = -1;
+			}
+			if (moved || previousFrame < 0 || scorebookCutMode) {
+				scrollPane.repaint();
+			} else if (previousFrame != curPositionTick) {
+				if (playbackWindow.damage(mmlScore, previousFrame, curPositionTick)) {
+					int left = Math.max(point.x, pianoRollView.convertTicktoX(playbackWindow.span[0]) - 5);
+					int right = Math.min(point.x + dim.width, pianoRollView.convertTicktoX(playbackWindow.span[1]) + 6);
+					if (right > left) pianoRollView.repaint(left, point.y, right - left, dim.height);
+				} else {
+					pianoRollView.repaint();
+				}
+				columnView.repaint();
+				keyboardView.repaint();
+			}
+			previousFrame = curPositionTick;
+		}
 	}
 
 	@Override

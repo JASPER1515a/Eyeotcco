@@ -81,3 +81,22 @@ py -3.12 packaging/publish.py C:/builds/repacked/Eyeotcco-1.6.1-x64.msi C:/priva
 PackageCode는 새 GUID를 사용합니다. ProductCode·UpgradeCode·버전·기존 File/Component/Feature 테이블·9,117개 파일·설정 보존 동작은 유지합니다. 기존 테이블은 Media/Binary/CustomAction/InstallExecuteSequence의 정해진 행 추가·변경만 허용하며 모든 다른 테이블과 기존 바이너리 객체가 동일한지 대조합니다. 최종 MSI가 512 MiB 이하인지 확인하고 검증 JSON을 남깁니다. `external-media.json`의 `remoteAssetName`으로 원본 CAB 바이트를 함께 배포합니다. 도우미는 MSI의 8.3 이름 규칙에 맞춰 `fileName`의 로컬 이름(`eyeot161.cab`)으로 저장합니다. 두 이름을 바꾸어 사용하지 마세요. 설치판 복구 시에도 원본 설치 미디어 경로를 사용하므로, 해당 경로가 사라졌거나 쓰기 불가능하면 Windows Installer의 원본 경로 선택이 필요할 수 있습니다.
 
 기존 공개 파일은 원본 백업과 새 후보 검증이 끝난 후에만 교체하고, 새 MSI 해시에 대해 기존 배포 키로 descriptor를 다시 서명합니다. 공개 전에는 작은 MSI와 CAB가 모두 접근 가능한지 확인하고, 구형 도우미의 `--verify` 검사를 실행합니다. `--external-media`를 생략하면 내장 CAB의 압축만 바꾸는 모드를 사용할 수 있으나, 현재 1.6.1 전체 CAB는 크기 제한 때문에 이 모드에서 거부됩니다.
+
+## 1.6.7 Windows x64
+
+Blood 0.0.30, LLVM Clang 16 이상, lld-link, MSVC 및 Windows SDK가 필요합니다.
+
+```powershell
+$env:BLOOD_CPU = "x86-64"
+Push-Location native/eyeperf
+blood test --engine vm
+blood lint
+blood build eyeperf --emit cdylib -o eyeperf.dll
+Pop-Location
+```
+
+Windows 빌드 명령에 `--eyeperf native/eyeperf/eyeperf.dll`을 추가합니다.
+검증된 stage의 DLL이 외부 MSI에 포함될 로컬 CAB 헤더를 계산하므로 신뢰할 수 있는 빌드 출력만 사용합니다.
+외부 MSI는 3 GiB 이상 여유 공간이 있는 기존 설치에서 런타임, 인식 엔진과 음원을 읽어 별도 파일로 재구성합니다.
+전체 SHA-256이 일치할 때만 사용하며 파일이 없거나 손상되면 LZX21 전체 CAB를 내려받습니다.
+릴리스 작업은 1.6.6 오프라인 설치에서 시작해 캐시 없이 1.6.7로 업그레이드하고 설치 파일 및 사용자 데이터와 일치 여부를 검사합니다.

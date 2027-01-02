@@ -201,7 +201,11 @@ public final class VelocityEditor extends JPanel implements MouseInputListener, 
 		g.setColor(this.getForeground());
 		int y1 = 2;
 		int y2 = y1 + HEIGHT - 4;
-		for (int tick = 0; tickToX(tick) < getWidth(); tick = Measure.nextMeasure(score, tick, true)) {
+		var clip = g.getClipBounds();
+		int left = clip == null ? 0 : Math.max(0, clip.x - 2);
+		int right = clip == null ? getWidth() : Math.min(getWidth(), clip.x + clip.width + 2);
+		int first = Measure.measuredTick(score, (int)pianoRollView.convertXtoTick(left));
+		for (int tick = first; tickToX(tick) < right; tick = Measure.nextMeasure(score, tick, true)) {
 			int x = tickToX(tick);
 			if (x > 0) {
 				g.drawLine(x, y1, x, y2);
@@ -238,13 +242,13 @@ public final class VelocityEditor extends JPanel implements MouseInputListener, 
 		Color rectColor = ColorManager.defaultColor().getActiveRectColor(trackIndex);
 		Color fillColor = ColorManager.defaultColor().getActiveFillColor(trackIndex);
 
-		for (MMLNoteEvent noteEvent : eventList.getMMLNoteEventList()) {
-			int t = pianoRollView.isValidDrawNote(noteEvent);
-			if (t < 0) {
-				continue;
-			} else if (t > 0) {
-				break;
-			}
+		var notes = eventList.getMMLNoteEventList();
+		var clip = g.getClipBounds();
+		int first = clip == null ? 0 : PianoRollView.firstVisibleNote(notes,
+				pianoRollView.convertXtoTick(clip.x - velocityWidth() - 3));
+		for (int i = first; i < notes.size(); i++) {
+			var noteEvent = notes.get(i);
+			if (clip != null && tickToX(noteEvent.getTickOffset()) > clip.x + clip.width + 2) break;
 
 			int x = tickToX(noteEvent.getTickOffset());
 			int velocity = noteEvent.getVelocity();
@@ -453,8 +457,13 @@ public final class VelocityEditor extends JPanel implements MouseInputListener, 
 
 			private void paintActiveLine(VelocityEditor velocityEditor, Graphics2D g, int trackIndex, int partIndex) {
 				var activePart = velocityEditor.getPart(trackIndex, partIndex);
-				for (var noteEvent : activePart.getMMLNoteEventList()) {
+				var notes = activePart.getMMLNoteEventList();
+				int first = PianoRollView.firstVisibleNote(notes, velocityEditor.pianoRollView.convertXtoTick(
+						currentPoint.x - velocityEditor.velocityWidth() - 1));
+				for (int i = first; i < notes.size(); i++) {
+					var noteEvent = notes.get(i);
 					int noteX = velocityEditor.tickToX(noteEvent.getTickOffset());
+					if (noteX > currentPoint.x) break;
 					if ( (noteX <= currentPoint.x) && (noteX + velocityEditor.velocityWidth() > currentPoint.x) ) {
 						if (!velocityEditor.editContext.hasSelectedNote() || velocityEditor.editContext.isSelectedNote(noteEvent)) {
 							int width = 8;

@@ -196,6 +196,8 @@ def build(args):
         for module in ("recognize.py", "pdf_symbols.py", "score_check.py", "pdf_tempo.py", "swing_marks.py"):
             shutil.copyfile(ROOT / "packaging/omr" / module, stage / "omr" / module)
         soundbanks = copy_soundbanks(args.soundpacks, stage)
+        if args.eyeperf:
+            shutil.copyfile(args.eyeperf, stage / "app/eyeperf.dll")
         editor = compile_editor(args, stage, work)
         cfg = (ROOT / "packaging/launcher.cfg").read_text("utf-8-sig").replace("@VERSION@", VERSION)
         (stage / "app/Eyeotcco.cfg").write_text(cfg, encoding="utf-8")
@@ -272,6 +274,7 @@ if __name__ == "__main__":
     parser.add_argument("--reader", type=Path, default=ROOT / "omr", help="Extracted Windows omr directory")
     parser.add_argument("--soundpacks", type=Path, required=True, help="Verified folder containing Sorisomun_Complete.dls and Spirit/*.dls")
     parser.add_argument("--work-dir", type=Path, help="New or empty directory in which to retain the stage, tests and build records")
+    parser.add_argument("--eyeperf", type=Path, help="Windows x64 DLL built from native/eyeperf")
     parser.add_argument("--java", default="java")
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--msi", action="store_true", help="Build the installer after approval of the portable ZIP")

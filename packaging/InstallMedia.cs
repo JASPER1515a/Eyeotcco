@@ -63,6 +63,98 @@ internal static class InstallMedia {
         }
     }
 
+    // The signed helper contains the recipe and the hash of the COMPLETE
+    // alternate CAB. No installed manifest, file or cached digest is trusted.
+    static Stream Resource(string name) {
+        return typeof(InstallMedia).Assembly.GetManifestResourceStream(name);
+    }
+
+    static bool MatchesLocal(string path) {
+        using (var metadata = Resource("local.hash")) {
+            if (metadata == null || !File.Exists(path)) return false;
+            NoLinks(path);
+            using (var reader = new BinaryReader(metadata))
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 262144))
+            using (var hash = SHA256.Create()) {
+                if (file.Length != reader.ReadInt64()) return false;
+                return Convert.ToBase64String(hash.ComputeHash(file)) == Convert.ToBase64String(reader.ReadBytes(32));
+            }
+        }
+    }
+
+    static void ReadExactly(Stream file, byte[] buffer, int offset, int size) {
+        while (size > 0) {
+            int n = file.Read(buffer, offset, size);
+            if (n <= 0) throw new EndOfStreamException();
+            size -= n;
+            offset += n;
+        }
+    }
+
+    static void WriteBlock(BinaryWriter writer, byte[] block, int count) {
+        writer.Write(0); // per-CFDATA checksum omitted; entire CAB checked below
+        writer.Write((ushort)count);
+        writer.Write((ushort)count);
+        writer.Write(block, 0, count);
+    }
+
+    internal static bool Rebuild(string root, string temporary) {
+        using (var resource = Resource("local.recipe")) {
+            if (resource == null || !Directory.Exists(root)) return false;
+            root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            NoLinks(root);
+            using (var stream = new System.IO.Compression.GZipStream(resource, System.IO.Compression.CompressionMode.Decompress))
+            using (var reader = new BinaryReader(stream))
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 262144))
+            using (var writer = new BinaryWriter(output)) {
+                int header = reader.ReadInt32(), files = reader.ReadInt32();
+                if (files <= 0 || files > 65535 || header != 44 + 42 * files) throw new InvalidDataException();
+                writer.Write(reader.ReadBytes(header));
+                byte[] block = new byte[32768];
+                int used = 0;
+                for (int i = 0; i < files; i++) {
+                    int chars = reader.ReadInt32(), left = reader.ReadInt32();
+                    if (chars < 0 || chars > 4096 || left < 0) throw new InvalidDataException();
+                    FileStream local = null;
+                    if (chars > 0) {
+                        string name = Encoding.UTF8.GetString(reader.ReadBytes(chars));
+                        string path = Path.GetFullPath(Path.Combine(root, name));
+                        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || name.Contains(":"))
+                            throw new InvalidDataException();
+                        NoLinks(path);
+                        local = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 32768);
+                    }
+                    using (local) {
+                        if (local != null && local.Length != left) throw new InvalidDataException();
+                        Stream source = local == null ? (Stream)stream : local;
+                        while (left > 0) {
+                            int take = Math.Min(left, block.Length - used);
+                            ReadExactly(source, block, used, take);
+                            used += take;
+                            left -= take;
+                            if (used == block.Length) { WriteBlock(writer, block, used); used = 0; }
+                        }
+                    }
+                }
+                if (used != 0) WriteBlock(writer, block, used);
+                if (stream.ReadByte() >= 0) throw new InvalidDataException();
+                writer.Flush();
+                output.Flush(true);
+            }
+            return MatchesLocal(temporary);
+        }
+    }
+
+    static bool TryLocal(string temporary) {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Eyeotcco");
+        try {
+            if (new DriveInfo(Path.GetPathRoot(temporary)).AvailableFreeSpace < 3L * 1024 * 1024 * 1024) return false;
+            return Rebuild(root, temporary);
+        } catch (IOException) {} catch (InvalidDataException) {} catch (UnauthorizedAccessException) {}
+          catch (ArgumentException) {} catch (NotSupportedException) {}
+        return false;
+    }
+
     // This seam is used only by offline QA. Main always passes Download, with normal TLS validation.
     internal static string Ensure(string sourceDirectory, Media media, Action<Uri, Stream, long> fetch) {
         if (String.IsNullOrWhiteSpace(sourceDirectory) || !Path.IsPathRooted(sourceDirectory) ||
@@ -76,23 +168,27 @@ internal static class InstallMedia {
         NoLinks(target); NoLinks(gate);
         if (Directory.Exists(target)) throw new IOException("The media destination is a directory.");
         // Offline/read-only sources need no writable lock or network when their cabinet already verifies.
-        if (Matches(target, media)) return target;
+        if (Matches(target, media) || MatchesLocal(target)) return target;
         using (var locked = new FileStream(gate, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {
             // Reuse valid offline media byte-for-byte, without touching its timestamp or downloading.
-            if (Matches(target, media)) return target;
+            if (Matches(target, media) || MatchesLocal(target)) return target;
             string temporary = Path.Combine(directory, "." + media.FileName + "." + Guid.NewGuid().ToString("N") + ".tmp");
             try {
-                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
-                    var bounded = new LimitedOutput(output, media.Size);
-                    fetch(media.Url, bounded, media.Size);
-                    if (bounded.Written != media.Size) throw new InvalidDataException("The installation-media download was incomplete.");
-                    output.Flush(true);
+                bool local = TryLocal(temporary);
+                if (!local) {
+                    if (File.Exists(temporary)) File.Delete(temporary);
+                    using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                        var bounded = new LimitedOutput(output, media.Size);
+                        fetch(media.Url, bounded, media.Size);
+                        if (bounded.Written != media.Size) throw new InvalidDataException("The installation-media download was incomplete.");
+                        output.Flush(true);
+                    }
+                    if (!Matches(temporary, media)) throw new InvalidDataException("The installation-media SHA-256 did not match the signed MSI.");
                 }
-                if (!Matches(temporary, media)) throw new InvalidDataException("The installation-media SHA-256 did not match the signed MSI.");
                 NoLinks(target);
                 if (File.Exists(target)) File.Replace(temporary, target, null);
                 else File.Move(temporary, target);
-                if (!Matches(target, media)) throw new InvalidDataException("Published installation media failed verification.");
+                if (!(local ? MatchesLocal(target) : Matches(target, media))) throw new InvalidDataException("Published installation media failed verification.");
                 return target;
             } finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }

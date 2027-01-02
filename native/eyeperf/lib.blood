@@ -1,0 +1,94 @@
+namespace eyeperf
+
+// Each part is [count, start, end, ...]. Search both ends of a transport
+// move, including backwards seeks. Parts are monophonic, ordered by start.
+priv fn sounding(data: [i32], base: u64, n: u64, tick: i32, mut span: [i32]) {
+    let lo: u64 = 0
+    let hi = n
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if data[base + mid * 2] <= tick { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { return }
+    let i = base + (lo - 1) * 2
+    if tick < data[i + 1] {
+        span[0] = std.num.min(span[0], data[i])
+        span[1] = std.num.max(span[1], data[i + 1])
+    }
+}
+
+@export("eye_window")
+pub fn window(data: [i32], old: i32, now: i32, mut span: [i32]) -> i32 {
+    if span.len() != 2 { return 0 }
+    span[0] = std.num.min(old, now)
+    span[1] = std.num.max(old, now)
+    let pos: u64 = 0
+    while pos < data.len() {
+        if data[pos] < 0 { return 0 }
+        let n = data[pos].to_u64()
+        pos += 1
+        if n > (data.len() - pos) / 2 { return 0 }
+        sounding(data, pos, n, old, mut span)
+        sounding(data, pos, n, now, mut span)
+        pos += n * 2
+    }
+    1
+}
+
+// Windows Installer's uncompressed, single-folder CAB layout. The launcher
+// streams the files into 32 KiB CFDATA blocks; byte offsets exclude block headers.
+priv fn le(mut out: [u8], at: u64, value: u64, width: u64) {
+    let v = value
+    for i in 0..width {
+        out[at + i] = (v % 256).to_u8()
+        v /= 256
+    }
+}
+
+@export("eye_cab")
+pub fn cabinet(sizes: [u32], keys: [u8], mut header: [u8]) -> u64 {
+    let n = sizes.len()
+    if n == 0 || n > 65535 || keys.len() != n * 25 || header.len() != 44 + n * 42 { return 0 }
+    for i in 0..header.len() { header[i] = 0 }
+    let total: u64 = 0
+    for i in 0..n {
+        let p = 44 + i * 42
+        le(mut header, p, sizes[i].to_u64(), 4)
+        le(mut header, p + 4, total, 4)
+        le(mut header, p + 10, 22561, 2)
+        header[p + 14] = 32
+        for j in 0..25u64 { header[p + 16 + j] = keys[i * 25 + j] }
+        total += sizes[i].to_u64()
+        if total >= 2147483648 { return 0 }
+    }
+    let blocks = (total + 32767) / 32768
+    let length = header.len() + total + blocks * 8
+    if blocks == 0 || blocks > 65535 || length >= 2147483648 { return 0 }
+    le(mut header, 0, 0x4643534d, 4)
+    le(mut header, 8, length, 4)
+    le(mut header, 16, 44, 4)
+    header[24] = 3
+    header[25] = 1
+    header[26] = 1
+    le(mut header, 28, n, 2)
+    le(mut header, 36, header.len(), 4)
+    le(mut header, 40, blocks, 2)
+    length
+}
+
+test "long notes, silent gap and loop wrap" {
+    let data: Vec<i32> = [2, 0, 300, 500, 510, 0, 1, 200, 400]
+    let span: Vec<i32> = [0, 0]
+    assert window(data, 505, 299, mut span) == 1
+    assert span[0] == 0 && span[1] == 510
+    assert window(data, 400, 450, mut span) == 1
+    assert span[0] == 400 && span[1] == 450
+    assert window([2, 0], 0, 1, mut span) == 0
+}
+
+test "cabinet crosses a block" {
+    let keys: Vec<u8> = Vec.filled(25, 65)
+    let head: Vec<u8> = Vec.filled(86, 0)
+    assert cabinet([32769], keys, mut head) == 32871
+    assert head[40] == 2 && head[60] == 65
+}

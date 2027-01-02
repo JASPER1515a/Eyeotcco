@@ -120,7 +120,7 @@ def replace_cabinet(source, output, cabinet=None):
         api.MsiCloseHandle(database)
 
 
-def build_media_helper(work, cabinet, version):
+def build_media_helper(work, cabinet, version, stage=None, entries=None):
     source = Path(__file__).with_name("InstallMedia.cs")
     source_hash = digest(source)
     # MSI's Cabinet data type requires an 8.3 local filename. The public asset
@@ -144,6 +144,14 @@ def build_media_helper(work, cabinet, version):
     command = [str(compiler), "/nologo", "/target:winexe", "/optimize+", "/codepage:65001",
                "/reference:System.Windows.Forms.dll", "/main:InstallMedia", "/out:" + str(helper),
                str(source), str(configuration)]
+    if stage and (stage / "app/eyeperf.dll").is_file():
+        from local_media import generate
+        recipe, metadata = work / "local.gz", work / "local.hash"
+        local = generate(stage, entries, stage / "app/eyeperf.dll", recipe)
+        metadata.write_bytes(struct.pack("<Q", local["size"]) + bytes.fromhex(local["sha256"]))
+        command.extend(["/resource:" + str(recipe) + ",local.recipe",
+                        "/resource:" + str(metadata) + ",local.hash"])
+        data["local"] = local
     result = subprocess.run(command, capture_output=True)
     (work / "media-helper-compile.log").write_bytes(result.stdout + result.stderr)
     if result.returncode or not helper.is_file() or digest(source) != source_hash:
@@ -266,7 +274,7 @@ def repack(args):
     print("All " + str(len(entries)) + " payload hashes preserved; creating separate MSI...", flush=True)
     media = None
     if args.external_media:
-        helper, media = build_media_helper(work, cabinet, properties["ProductVersion"])
+        helper, media = build_media_helper(work, cabinet, properties["ProductVersion"], stage, entries)
     replace_cabinet(source, output, None if args.external_media else cabinet)
     # Output-database mode does not persist SummaryInformation. Reopen and
     # restore every property, changing only the PackageCode (Revision Number).

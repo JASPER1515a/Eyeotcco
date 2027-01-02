@@ -382,8 +382,8 @@ public final class PianoRollView extends JPanel {
 		var height = getTotalHeight();
 		if ((dim.width != width) || (dim.height != height)) {
 			super.setPreferredSize(new Dimension(width, height));
+			revalidate();
 		}
-		revalidate();
 	}
 
 	/**
@@ -524,6 +524,12 @@ public final class PianoRollView extends JPanel {
 		lightTick = MabiDLS.getInstance().getSequencer().isRunning() ? runningSequencePosition : -1;
 		reduceMotion = StudioMotion.reduced();
 		updateViewTick();
+		// Include velocity labels and anti-aliased note edges outside the damage clip.
+		Rectangle clip = g.getClipBounds();
+		if (clip != null) {
+			startViewTick = Math.max(startViewTick, convertXtoTick(clip.x - 48));
+			endViewTick = Math.min(endViewTick, convertXtoTick(clip.x + clip.width + 8));
+		}
 		int height = getTotalHeight();
 
 		// FIXME: しぼったほうがいいかも？
@@ -740,7 +746,7 @@ public final class PianoRollView extends JPanel {
 
 	// Find just the joins whose shoulders can enter the viewport, even if their
 	// junction is outside it. The note list is ordered by onset.
-	private static int firstJoin(List<MMLNoteEvent> notes, long tick) {
+	public static int firstVisibleNote(List<MMLNoteEvent> notes, long tick) {
 		int lo=0, hi=notes.size();
 		while (lo<hi) {
 			int mid=(lo+hi)>>>1;
@@ -748,6 +754,10 @@ public final class PianoRollView extends JPanel {
 			else hi=mid;
 		}
 		return Math.max(0,lo-1);
+	}
+
+	private static int firstJoin(List<MMLNoteEvent> notes, long tick) {
+		return firstVisibleNote(notes, tick);
 	}
 
 	private void paintExplicitTies(Graphics2D graphics, MMLEventList part, boolean active, InstClass instrument) {
@@ -1060,7 +1070,11 @@ public final class PianoRollView extends JPanel {
 		boolean modern = VisualStyle.modern();
 
 		// 現在のView範囲のみを描画する.
-		for (MMLNoteEvent noteEvent : mmlPart) {
+		// Selections can be unordered. A part is ordered and monophonic.
+		int first = selected ? 0 : firstVisibleNote(mmlPart, startViewTick - DRAW_START_MARGIN);
+		if (first > 0) prevNote = mmlPart.get(first - 1);
+		for (int i = first; i < mmlPart.size(); i++) {
+			MMLNoteEvent noteEvent = mmlPart.get(i);
 			int t = isValidDrawNote(noteEvent);
 			if (t < 0) {
 				prevNote = noteEvent;
@@ -1068,6 +1082,11 @@ public final class PianoRollView extends JPanel {
 			} else if (t > 0) {
 				if (selected) continue;
 				break;
+			}
+			int y = convertNote2Y(noteEvent.getNote());
+			if (!g.hitClip(0, y - 20, getWidth(), noteHeight.h + 26)) {
+				prevNote = noteEvent;
+				continue;
 			}
 			boolean mute = noteEvent.isMute() && !selected;
 			drawNote(g, noteEvent, mute ? tempMuteColor : fillColor, layer, prevNote, audible, mute ? mutedEdge : edge, modern);
